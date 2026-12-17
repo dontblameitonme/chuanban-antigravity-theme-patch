@@ -129,10 +129,61 @@
 
   applyCleanOverrides();
 
+  function fmtTok(n) {
+    const v = Number(n) || 0;
+    if (v < 1000) return String(Math.round(v));
+    if (v < 10000) return (v / 1000).toFixed(1) + 'k';
+    if (v < 1000000) return Math.round(v / 1000) + 'k';
+    return (v / 1000000).toFixed(2) + 'M';
+  }
+
+  function enrichMetricsPayload(payload) {
+    if (!payload || !payload.hasData || !payload.quotaUsageTotals || typeof payload.tooltipHtml !== 'string') {
+      return payload;
+    }
+    if (payload.tooltipHtml.includes('data-ag-user-tok-row')) {
+      return payload;
+    }
+    const q = payload.quotaUsageTotals;
+    const rowHtml =
+      `<div class="ag-tt-row" data-ag-user-tok-row="1">` +
+      `<span class="ag-tt-lbl">Session Tokens</span>` +
+      `<span class="ag-tt-val">New <b>${fmtTok(q.inTok)}</b> · Cache <b>${fmtTok(q.cacheTok)}</b> · Out <b>${fmtTok(q.billedOut)}</b></span>` +
+      `</div>`;
+    payload.tooltipHtml += rowHtml;
+    return payload;
+  }
+
+  const origRenderMetrics = typeof window.__ag_render_metrics === 'function' ? window.__ag_render_metrics : null;
+  if (origRenderMetrics && !origRenderMetrics.__agUserEnriched) {
+    const wrapped = function (payload) {
+      enrichMetricsPayload(payload);
+      return origRenderMetrics.apply(this, arguments);
+    };
+    wrapped.__agUserEnriched = true;
+    wrapped.__agOrig = origRenderMetrics;
+    window.__ag_render_metrics = wrapped;
+  }
+
+  if (window.__ag_metrics_by_id && typeof window.__ag_metrics_by_id === 'object') {
+    for (const cid of Object.keys(window.__ag_metrics_by_id)) {
+      enrichMetricsPayload(window.__ag_metrics_by_id[cid]);
+    }
+  }
+  if (window.__ag_last_metrics) {
+    enrichMetricsPayload(window.__ag_last_metrics);
+    if (typeof window.__ag_render_metrics === 'function') {
+      window.__ag_render_metrics(window.__ag_last_metrics);
+    }
+  }
+
   ctx.onCleanup(() => {
     const baseStyle = document.getElementById('ag-custom-fonts');
     if (baseStyle) {
       delete baseStyle.dataset.agUserStripped;
+    }
+    if (window.__ag_render_metrics && window.__ag_render_metrics.__agOrig) {
+      window.__ag_render_metrics = window.__ag_render_metrics.__agOrig;
     }
   });
 })(ctx);
