@@ -129,6 +129,17 @@
 
   applyCleanOverrides();
 
+  function translateSidebarTokenLabel() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue && node.nodeValue.trim() === 'Token 统计') {
+        node.nodeValue = node.nodeValue.replace('Token 统计', 'Token Analytics');
+      }
+    }
+  }
+  translateSidebarTokenLabel();
+
   function fmtTok(n) {
     const v = Number(n) || 0;
     if (v < 1000) return String(Math.round(v));
