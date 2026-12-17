@@ -6,8 +6,9 @@
  * 3. 若排障时怀疑自定义样式冲突，可运行 `node install.mjs verify --safe-mode` 临时隔离。
  * ============================================================================ */
 
-/* 去掉模型选择右侧实时指标胶囊左侧的小竖线，并使用纯 Windows 系统字体 */
-:is(html[data-ag-theme-mode="dark"] body, body.dark) #ag-live-metrics-pill,
+/* 去掉模型选择右侧实时指标胶囊左侧的小竖线，字号对齐底栏 12px，并使用纯 Windows 系统字体 */
+html :is(html[data-ag-theme-mode="dark"] body, body.dark) #ag-live-metrics-pill,
+html .ag-live-metrics-pill:not(#__ag_s),
 #ag-live-metrics-pill {
   border-left: none !important;
   padding-left: 6px !important;
@@ -17,7 +18,8 @@
   letter-spacing: normal !important;
 }
 
-#ag-live-metrics-pill #ag-live-metrics-text {
+html .ag-live-metrics-pill:not(#__ag_s) .ag-live-metrics-text:not(#__ag_s),
+html #ag-live-metrics-pill:not(#__ag_s) #ag-live-metrics-text:not(#__ag_s) {
   font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
   font-size: 12px !important;
   line-height: 16px !important;
