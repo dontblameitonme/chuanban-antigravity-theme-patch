@@ -12,10 +12,18 @@
   border-left: none !important;
   padding-left: 6px !important;
   font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-size: 12px !important;
+  line-height: 16px !important;
   letter-spacing: normal !important;
 }
 
-#ag-live-metrics-pill #ag-live-metrics-text,
+#ag-live-metrics-pill #ag-live-metrics-text {
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-size: 12px !important;
+  line-height: 16px !important;
+  letter-spacing: normal !important;
+}
+
 #ag-live-metrics-tooltip {
   font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
   letter-spacing: normal !important;
