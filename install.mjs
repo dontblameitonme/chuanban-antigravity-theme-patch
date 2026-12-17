@@ -3,8 +3,9 @@
  * chuanban-antigravity-theme-patch · 一键安装、自检、CDP 接力重启、安全模式验证、打包与回滚 CLI (install.mjs)
  *
  * 支持子命令：
- *   node install.mjs install        [--channel auto|stable|insiders] [--preset native|morandi|absolutely|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm] [--sync-user] [--with-launcher] [--target-dir <dir>]
- *   node install.mjs relaunch       [--channel auto|stable|insiders] [--force] [--target-dir <dir>]
+ *   node install.mjs install        [--channel auto|stable|insiders] [--preset native|morandi|absolutely|meadow|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm|forest-night] [--sync-user] [--with-launcher] [--app-exe <path>] [--target-dir <dir>]
+ *   node install.mjs upgrade        [--check] [--channel auto|stable|insiders] [--dry-run] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force] [--target-dir <dir>] [--manifest-url <url>]
+ *   node install.mjs relaunch       [--channel auto|stable|insiders] [--force] [--app-exe <path>] [--target-dir <dir>]
  *   node install.mjs download-fonts [--dir <download-dir>] [--all] [--force] [--super-ttc]
  *   node install.mjs install-fonts  --auto-download [--dir <download-dir>] [--force] [--super-ttc] [--retire-super-ttc]
  *   node install.mjs install-fonts  --from <font-folder-or-zip-path> [--retire-super-ttc]
@@ -23,7 +24,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { execSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -41,12 +42,113 @@ const GOOGLE_DRIVE_URL = 'https://drive.google.com/drive/folders/1NX92SgVUqtSjWg
 const WINDOWS_SARASA_SPLIT_VIEW_URL = 'https://drive.google.com/file/d/1iVVvZXtwUcDiHy42tJ25X6N-JlOf3l7A/view?usp=sharing';
 const SARASA_GITHUB_RELEASES_URL = 'https://github.com/be5invis/Sarasa-Gothic/releases';
 const NOTION_GUIDE_URL = 'https://chuanban.notion.site/chuanban-antigravity-theme-patch-db7c5846f37546be9481cd791aed0554';
+const FEISHU_LANDING_URL = 'https://www.feishu.cn/wiki/EQyqwJEqmi1LH3k11tzcmkMHnYd';
+const FEISHU_FONT_MIRROR_URL = 'https://www.feishu.cn/wiki/V2lbwB8ykiLLXrkzY41cXjQ1nXc';
 const GITHUB_REPO_URL = 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch';
+const GITHUB_RELEASES_LATEST_URL = `${GITHUB_REPO_URL}/releases/latest`;
+const R2_UPDATE_BASE_URL = 'https://img.chuanban.cc/themes/chuanban-antigravity';
+const UPDATE_MANIFEST_MIRRORS = [
+  { id: 'cloudflare-r2', url: `${R2_UPDATE_BASE_URL}/latest.json` },
+  { id: 'github-release', url: `${GITHUB_REPO_URL}/releases/latest/download/latest.json` }
+];
 const R2_FONT_MIRROR_BASE_URL = 'https://img.chuanban.cc/fonts/chuanban-suite';
 const GITHUB_FONT_MIRROR_TAG = 'fonts-sarasa-v1.0.43';
 const GITHUB_FONT_MIRROR_BASE_URL = `${GITHUB_REPO_URL}/releases/download/${GITHUB_FONT_MIRROR_TAG}`;
 const R2_SARASA_SPLIT_URL = `${R2_FONT_MIRROR_BASE_URL}/Windows-Sarasa-Split-SC-TTF-v1.0.43.zip`;
 const GITHUB_SARASA_SPLIT_URL = `${GITHUB_FONT_MIRROR_BASE_URL}/Windows-Sarasa-Split-SC-TTF-v1.0.43.zip`;
+
+function isLoopbackHttpUrl(urlStr) {
+  try {
+    const u = new URL(String(urlStr || '').trim());
+    return (
+      u.protocol === 'http:' &&
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function withManifestCacheBust(urlStr) {
+  try {
+    const u = new URL(String(urlStr || '').trim());
+    if (u.protocol !== 'https:') return urlStr;
+    u.searchParams.set('_cb', String(Math.floor(Date.now() / 60000)));
+    return u.toString();
+  } catch {
+    return urlStr;
+  }
+}
+
+function readActiveLoopbackUpdateTestConfig(targetDir = null) {
+  const validateOrigin = (raw) => {
+    const s = String(raw || '').trim().replace(/\/+$/, '');
+    const m = s.match(/^http:\/\/127\.0\.0\.1:(\d{4,5})$/);
+    if (!m) return null;
+    const port = Number(m[1]);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return null;
+    return `http://127.0.0.1:${port}`;
+  };
+  const envOrigin = validateOrigin(process.env.AG_LOOPBACK_UPDATE_ORIGIN);
+  if (envOrigin) {
+    return {
+      origin: envOrigin,
+      r2ManifestUrl: `${envOrigin}/r2/latest.json`,
+      ghManifestUrl: `${envOrigin}/gh/latest.json`,
+      ghLatestRedirectUrl: `${envOrigin}/gh/releases/latest`
+    };
+  }
+  if (!targetDir) return null;
+  try {
+    const cfgPath = path.join(targetDir, '.cache', 'loopback-update-test.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const fileOrigin = validateOrigin(parsed?.origin);
+    if (!fileOrigin) return null;
+    const now = Date.now();
+    const exp = Number(parsed?.expiresAt || 0);
+    if (!Number.isFinite(exp) || exp <= now || exp - now > 3600 * 1000) return null;
+    const srvPid = Number(parsed?.serverPid || 0);
+    if (srvPid > 0) {
+      try {
+        process.kill(srvPid, 0);
+      } catch (e) {
+        if (!e || e.code !== 'EPERM') return null;
+      }
+    }
+    return {
+      origin: fileOrigin,
+      r2ManifestUrl: `${fileOrigin}/r2/latest.json`,
+      ghManifestUrl: `${fileOrigin}/gh/latest.json`,
+      ghLatestRedirectUrl: `${fileOrigin}/gh/releases/latest`
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedUpdateUrl(urlStr, { allowLoopbackOrigin = null } = {}) {
+  try {
+    const u = new URL(String(urlStr || '').trim());
+    if (allowLoopbackOrigin && u.origin === allowLoopbackOrigin && isLoopbackHttpUrl(u.href)) {
+      return true;
+    }
+    if (u.protocol !== 'https:') return false;
+    if (u.hostname === 'img.chuanban.cc' && u.pathname.startsWith('/themes/chuanban-antigravity/')) {
+      return true;
+    }
+    if (
+      u.hostname === 'github.com' &&
+      (u.pathname === '/Anarcadia/chuanban-antigravity-theme-patch/releases' ||
+        u.pathname.startsWith('/Anarcadia/chuanban-antigravity-theme-patch/releases/'))
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 function buildGoogleDriveDirectUrl(fileId) {
   return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
@@ -195,6 +297,8 @@ function resolveDefaultTargetDir() {
 // ============================================================================
 // 1. 生成与校验 core/manifest.json 及 dist/ 发行包
 // ============================================================================
+const BUNDLED_OFFICIAL_PLUGINS = ['chuanban-antigravity-themes', 'chuanban-token-analytics'];
+
 function buildManifest(baseDir = __dirname) {
   const coreDir = path.join(baseDir, 'core');
   const files = ['daemon.mjs', 'runtime.js', 'theme.css', 'i18n.json'];
@@ -210,11 +314,20 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
+  const targetVersion = '6.3.17';
+  const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
+  const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
+    throw new Error(`core/daemon.mjs BASE_VERSION does not exactly match manifest version v${targetVersion}`);
+  }
   const manifest = {
     name: 'chuanban-antigravity-theme-patch',
-    version: '6.0.3',
+    version: targetVersion,
     minNodeVersion: '22.0.0',
+    minAntigravityVersion: '2.34.0',
+    minInsidersBuild: DEFAULT_MIN_INSIDERS_BUILD,
     fullMetricsNodeVersion: '22.13.0',
+    bundledPlugins: BUNDLED_OFFICIAL_PLUGINS,
     distribution: {
       notionGuide: NOTION_GUIDE_URL,
       googleDriveFullBundle: GOOGLE_DRIVE_URL,
@@ -223,31 +336,15 @@ function buildManifest(baseDir = __dirname) {
     files: entries
   };
   const manifestPath = path.join(coreDir, 'manifest.json');
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  const nextManifestText = JSON.stringify(manifest, null, 2) + '\n';
+  const prevManifestText = fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath, 'utf8') : null;
+  if (prevManifestText !== nextManifestText) {
+    fs.writeFileSync(manifestPath, nextManifestText, 'utf8');
+  }
   return manifest;
 }
 
-function buildDistZip(baseDir = __dirname) {
-  const manifest = buildManifest(baseDir);
-  const distDir = path.join(baseDir, 'dist');
-  fs.mkdirSync(distDir, { recursive: true });
-  const zipName = `${manifest.name}-v${manifest.version}.zip`;
-  const zipPath = path.join(distDir, zipName);
-  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-
-  const includeItems = [
-    'LICENSE',
-    'SKILL.md',
-    'README.md',
-    'CHANGELOG.md',
-    'install.mjs',
-    '.gitattributes',
-    '.gitignore',
-    'core',
-    'user',
-    'assets'
-  ].filter((item) => fs.existsSync(path.join(baseDir, item)));
-
+function collectPackEntries(baseDir, includeItems) {
   const allowedUserFiles = new Set(['config.json', 'custom.css', 'custom.js', 'i18n.override.json']);
   const skipNames = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
   const entriesToPack = [];
@@ -268,6 +365,13 @@ function buildDistZip(baseDir = __dirname) {
   for (const item of includeItems) {
     collectEntries(item.replace(/\\/g, '/'));
   }
+  return entriesToPack;
+}
+
+function packAndVerifyZip(baseDir, zipPath, entriesToPack, manifest) {
+  const DETERMINISTIC_ZIP_EPOCH_SEC = 1767225600; // 2026-01-01T00:00:00Z
+  const zipName = path.basename(zipPath);
+  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
 
   if (process.platform === 'win32') {
     const listTmpPath = path.join(os.tmpdir(), `ag-pack-entries-${process.pid}-${Date.now()}.json`);
@@ -275,16 +379,26 @@ function buildDistZip(baseDir = __dirname) {
     try {
       const psScript = [
         '$ErrorActionPreference = "Stop"',
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
         'Add-Type -AssemblyName System.IO.Compression',
         'Add-Type -AssemblyName System.IO.Compression.FileSystem',
         `$zipPath = '${zipPath.replace(/'/g, "''")}'`,
         `$listPath = '${listTmpPath.replace(/'/g, "''")}'`,
+        `$fixedTime = [System.DateTimeOffset]::FromUnixTimeSeconds(${DETERMINISTIC_ZIP_EPOCH_SEC})`,
         '$parsed = Get-Content -LiteralPath $listPath -Raw -Encoding UTF8 | ConvertFrom-Json',
         '$items = @(foreach ($x in $parsed) { if ($null -ne $x) { $x } })',
         '$zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)',
         'try {',
         '  foreach ($it in $items) {',
-        '    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, [string]$it.abs, [string]$it.entry, [System.IO.Compression.CompressionLevel]::Optimal)',
+        '    $ze = $zip.CreateEntry([string]$it.entry, [System.IO.Compression.CompressionLevel]::Optimal)',
+        '    $ze.LastWriteTime = $fixedTime',
+        '    $inStream = [System.IO.File]::Open([string]$it.abs, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)',
+        '    try {',
+        '      $outStream = $ze.Open()',
+        '      try { $inStream.CopyTo($outStream) } finally { $outStream.Dispose() }',
+        '    } finally {',
+        '      $inStream.Dispose()',
+        '    }',
         '  }',
         '} finally {',
         '  $zip.Dispose()',
@@ -346,11 +460,38 @@ function buildDistZip(baseDir = __dirname) {
       } catch {}
     }
   } else {
-    const r = spawnSync('zip', ['-q', zipPath, ...entriesToPack.map((e) => e.entry)], {
-      cwd: baseDir,
-      stdio: 'inherit'
-    });
-    if (r.status !== 0) throw new Error('zip command failed');
+    const packStageDir = path.join(os.tmpdir(), `ag-pack-stage-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    try {
+      const touchedDirs = new Set();
+      for (const item of entriesToPack) {
+        const dst = path.join(packStageDir, ...item.entry.split('/'));
+        const parent = path.dirname(dst);
+        fs.mkdirSync(parent, { recursive: true });
+        let curDir = parent;
+        while (curDir.startsWith(packStageDir) && curDir !== packStageDir) {
+          touchedDirs.add(curDir);
+          curDir = path.dirname(curDir);
+        }
+        fs.copyFileSync(item.abs, dst);
+        fs.chmodSync(dst, 0o644);
+        fs.utimesSync(dst, DETERMINISTIC_ZIP_EPOCH_SEC, DETERMINISTIC_ZIP_EPOCH_SEC);
+      }
+      const sortedDirs = [...touchedDirs].sort((a, b) => b.length - a.length);
+      for (const d of sortedDirs) {
+        fs.utimesSync(d, DETERMINISTIC_ZIP_EPOCH_SEC, DETERMINISTIC_ZIP_EPOCH_SEC);
+      }
+      fs.utimesSync(packStageDir, DETERMINISTIC_ZIP_EPOCH_SEC, DETERMINISTIC_ZIP_EPOCH_SEC);
+      const r = spawnSync('zip', ['-q', '-X', zipPath, ...entriesToPack.map((e) => e.entry)], {
+        cwd: packStageDir,
+        stdio: 'inherit',
+        env: { ...process.env, TZ: 'UTC' }
+      });
+      if (r.status !== 0) throw new Error('zip command failed');
+    } finally {
+      try {
+        fs.rmSync(packStageDir, { recursive: true, force: true });
+      } catch {}
+    }
     // 逐文件校验 zip 内 core/* 的 SHA-256 与字节数与 manifest 完全一致，杜绝脏包发布
     for (const [name, meta] of Object.entries(manifest.files)) {
       const uz = spawnSync('unzip', ['-p', zipPath, `core/${name}`], { maxBuffer: 20 * 1024 * 1024 });
@@ -367,7 +508,132 @@ function buildDistZip(baseDir = __dirname) {
       }
     }
   }
-  return { zipPath, version: manifest.version, filesVerified: Object.keys(manifest.files).length };
+  const st = fs.statSync(zipPath);
+  return { zipPath, filename: zipName, bytes: st.size, sha256: sha256File(zipPath) };
+}
+
+function extractChangelogHighlights(baseDir, version) {
+  const clPath = path.join(baseDir, 'CHANGELOG.md');
+  if (!fs.existsSync(clPath)) return [];
+  try {
+    const lines = fs.readFileSync(clPath, 'utf8').split(/\r?\n/);
+    const cleanVer = String(version || '').replace(/^v/i, '');
+    const baseCleanVer = cleanVer.replace(/-[0-9A-Za-z.-]+$/, '');
+    let inSection = false;
+    const bullets = [];
+    for (const line of lines) {
+      if (/^##\s+\[/.test(line)) {
+        if (inSection) break;
+        if (
+          line.includes(`[v${cleanVer}]`) ||
+          line.includes(`[${cleanVer}]`) ||
+          line.includes(`[v${baseCleanVer}]`) ||
+          line.includes(`[${baseCleanVer}]`)
+        ) {
+          inSection = true;
+        }
+        continue;
+      }
+      if (!inSection) continue;
+      if (line.startsWith('- ')) {
+        const clean = line
+          .slice(2)
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/`([^`]+)`/g, '$1')
+          .replace(/[：:]\s*$/, '')
+          .trim();
+        if (clean) bullets.push(clean.length > 140 ? clean.slice(0, 137) + '...' : clean);
+        if (bullets.length >= 4) break;
+      }
+    }
+    return bullets;
+  } catch {
+    return [];
+  }
+}
+
+function buildDistZip(baseDir = __dirname, { updateBundleOnly = false } = {}) {
+  const manifest = buildManifest(baseDir);
+  const distDir = path.join(baseDir, 'dist');
+  fs.mkdirSync(distDir, { recursive: true });
+
+  const fullInclude = ['LICENSE', 'SKILL.md', 'README.md', 'CHANGELOG.md', 'install.mjs', '.gitattributes', '.gitignore', 'core', 'plugins', 'user', 'assets'].filter((item) =>
+    fs.existsSync(path.join(baseDir, item))
+  );
+  const slimInclude = ['LICENSE', 'SKILL.md', 'install.mjs', 'core', 'plugins', 'user'].filter((item) =>
+    fs.existsSync(path.join(baseDir, item))
+  );
+
+  let fullInfo = null;
+  if (!updateBundleOnly) {
+    const fullZipPath = path.join(distDir, `${manifest.name}-v${manifest.version}.zip`);
+    fullInfo = packAndVerifyZip(baseDir, fullZipPath, collectPackEntries(baseDir, fullInclude), manifest);
+  }
+
+  const updateZipName = `core-update-v${manifest.version}.zip`;
+  const updateZipPath = path.join(distDir, updateZipName);
+  const updateInfo = packAndVerifyZip(baseDir, updateZipPath, collectPackEntries(baseDir, slimInclude), manifest);
+
+  const tag = `v${manifest.version}`;
+  const latestPayload = {
+    schemaVersion: 1,
+    name: manifest.name,
+    channel: /-(?:alpha|beta|rc)/i.test(manifest.version) ? 'alpha' : 'stable',
+    version: manifest.version,
+    releasedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    minNodeVersion: manifest.minNodeVersion || '22.0.0',
+    minAntigravityVersion: manifest.minAntigravityVersion || '2.34.0',
+    ...(manifest.minInsidersBuild ? { minInsidersBuild: manifest.minInsidersBuild } : {}),
+    changelog: extractChangelogHighlights(baseDir, manifest.version),
+    coreUpdateBundle: {
+      filename: updateInfo.filename,
+      bytes: updateInfo.bytes,
+      sha256: updateInfo.sha256,
+      mirrors: [
+        { id: 'cloudflare-r2', url: `${R2_UPDATE_BASE_URL}/${updateInfo.filename}` },
+        { id: 'github-release', url: `${GITHUB_REPO_URL}/releases/download/${tag}/${updateInfo.filename}` }
+      ]
+    },
+    ...(fullInfo
+      ? {
+          fullBundle: {
+            filename: fullInfo.filename,
+            bytes: fullInfo.bytes,
+            sha256: fullInfo.sha256,
+            mirrors: [
+              { id: 'github-release', url: `${GITHUB_REPO_URL}/releases/download/${tag}/${fullInfo.filename}` }
+            ]
+          }
+        }
+      : {}),
+    fullReleaseUrl: `${GITHUB_REPO_URL}/releases/tag/${tag}`
+  };
+  const latestJsonPath = path.join(distDir, 'latest.json');
+  fs.writeFileSync(latestJsonPath, JSON.stringify(latestPayload, null, 2) + '\n', 'utf8');
+
+  // 自检门禁：确保落盘 latest.json 声明的 sha256 / bytes 与同目录产物 100% 一致
+  const checkJson = JSON.parse(fs.readFileSync(latestJsonPath, 'utf8'));
+  const diskUpdateSha = sha256File(updateZipPath);
+  if (checkJson.coreUpdateBundle?.sha256 !== diskUpdateSha || checkJson.coreUpdateBundle?.bytes !== updateInfo.bytes) {
+    throw new Error(`dist/latest.json coreUpdateBundle mismatch against ${updateZipName}`);
+  }
+  if (fullInfo) {
+    const diskFullSha = sha256File(fullInfo.zipPath);
+    if (checkJson.fullBundle?.sha256 !== diskFullSha || checkJson.fullBundle?.bytes !== fullInfo.bytes) {
+      throw new Error(`dist/latest.json fullBundle mismatch against ${fullInfo.filename}`);
+    }
+  }
+
+  return {
+    zipPath: fullInfo ? fullInfo.zipPath : updateInfo.zipPath,
+    ...(fullInfo ? { fullZipPath: fullInfo.zipPath, fullBytes: fullInfo.bytes } : {}),
+    updateZipPath: updateInfo.zipPath,
+    updateBytes: updateInfo.bytes,
+    latestJsonPath,
+    version: manifest.version,
+    filesVerified: Object.keys(manifest.files).length
+  };
 }
 
 function verifyCoreIntegrity(baseDir = __dirname) {
@@ -409,16 +675,337 @@ function verifyCoreIntegrity(baseDir = __dirname) {
 // ============================================================================
 // 2. 环境、字体、2.33.0+ CDP Opt-in 状态、M1 启动器与实时 CDP 窗口检查
 // ============================================================================
+
+// __AG_WIN32_EXE_SHARED_START__
+const WIN32_HOST_EXE_CACHE_SCHEMA = 1;
+const WIN32_HOST_EXE_NAMES = {
+  stable: 'Antigravity.exe',
+  insiders: 'Antigravity - Insiders.exe'
+};
+
+function normalizeWin32Channel(channel) {
+  return String(channel || '').toLowerCase() === 'insiders' ? 'insiders' : 'stable';
+}
+
+function getWin32HostExeCachePath(targetDir) {
+  return path.join(targetDir, '.cache', 'win32-host-exe.json');
+}
+
+function validateWin32HostExe(exePath, channel) {
+  const ch = normalizeWin32Channel(channel);
+  const raw = String(exePath || '')
+    .trim()
+    .replace(/^"(.*)"$/, '$1')
+    .replace(/,\s*-?\d+$/, '')
+    .trim()
+    .replace(/^"(.*)"$/, '$1');
+  if (!raw) return null;
+  const expectedLeaf = WIN32_HOST_EXE_NAMES[ch];
+  const leaf = path.win32.basename(raw);
+  if (leaf.toLowerCase() !== expectedLeaf.toLowerCase()) return null;
+  let st = null;
+  try {
+    st = fs.statSync(raw);
+    if (!st || !st.isFile()) return null;
+  } catch {
+    return null;
+  }
+  const dir = path.dirname(raw);
+  const resAsar = path.join(dir, 'resources', 'app.asar');
+  const resApp = path.join(dir, 'resources', 'app');
+  if (!fs.existsSync(resAsar) && !fs.existsSync(resApp)) return null;
+  return {
+    exePath: raw,
+    size: st.size,
+    mtimeMs: Math.round(st.mtimeMs)
+  };
+}
+
+function readWin32HostExeCache(targetDir) {
+  const cachePath = getWin32HostExeCachePath(targetDir);
+  if (!fs.existsSync(cachePath)) return { schema: WIN32_HOST_EXE_CACHE_SCHEMA, channels: {} };
+  try {
+    const raw = fs.readFileSync(cachePath, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || parsed.schema !== WIN32_HOST_EXE_CACHE_SCHEMA) {
+      return { schema: WIN32_HOST_EXE_CACHE_SCHEMA, channels: {} };
+    }
+    const channels =
+      parsed.channels && typeof parsed.channels === 'object' && !Array.isArray(parsed.channels)
+        ? parsed.channels
+        : {};
+    return { schema: WIN32_HOST_EXE_CACHE_SCHEMA, channels };
+  } catch {
+    return { schema: WIN32_HOST_EXE_CACHE_SCHEMA, channels: {} };
+  }
+}
+
+function writeWin32HostExeCacheEntry(targetDir, channel, exePath, source) {
+  if (!targetDir) return null;
+  const ch = normalizeWin32Channel(channel);
+  const valid = validateWin32HostExe(exePath, ch);
+  if (!valid) return null;
+  try {
+    const cache = readWin32HostExeCache(targetDir);
+    const prev = cache.channels[ch];
+    if (
+      prev &&
+      String(prev.exePath || '').toLowerCase() === valid.exePath.toLowerCase() &&
+      prev.size === valid.size &&
+      prev.mtimeMs === valid.mtimeMs &&
+      prev.source === source
+    ) {
+      return valid.exePath;
+    }
+    cache.channels[ch] = {
+      exePath: valid.exePath,
+      size: valid.size,
+      mtimeMs: valid.mtimeMs,
+      source: String(source || 'unknown'),
+      observedAt: new Date().toISOString()
+    };
+    const cachePath = getWin32HostExeCachePath(targetDir);
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(cache, null, 2) + '\n', 'utf8');
+    try {
+      fs.renameSync(tmpPath, cachePath);
+    } catch {
+      try {
+        fs.copyFileSync(tmpPath, cachePath);
+      } finally {
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {}
+      }
+    }
+    return valid.exePath;
+  } catch {
+    return valid.exePath;
+  }
+}
+
+function getWin32DefaultExeCandidates(channel, env = process.env, homeDir = os.homedir()) {
+  const ch = normalizeWin32Channel(channel);
+  const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local');
+  const progFiles = env.ProgramFiles || 'C:\\Program Files';
+  const progFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const dirName = ch === 'insiders' ? 'Antigravity - Insiders' : 'Antigravity';
+  const exeName = WIN32_HOST_EXE_NAMES[ch];
+  return Array.from(
+    new Set([
+      path.join(localAppData, 'Programs', dirName, exeName),
+      path.join(progFiles, dirName, exeName),
+      path.join(progFilesX86, dirName, exeName)
+    ])
+  );
+}
+
+function scanWin32PathForHostExe(channel, env = process.env) {
+  const ch = normalizeWin32Channel(channel);
+  const exeName = WIN32_HOST_EXE_NAMES[ch];
+  const rawPath = env.PATH || env.Path || '';
+  if (!rawPath) return '';
+  const sep = rawPath.includes(';') ? ';' : path.delimiter;
+  const seen = new Set();
+  for (const rawDir of rawPath.split(sep)) {
+    const dir = String(rawDir || '').trim().replace(/^"(.*)"$/, '$1');
+    if (!dir) continue;
+    const key = dir.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const direct = path.join(dir, exeName);
+    if (validateWin32HostExe(direct, ch)) return direct;
+    const base = path.win32.basename(dir).toLowerCase();
+    if (base === 'bin') {
+      const parentExe = path.join(path.dirname(dir), exeName);
+      if (validateWin32HostExe(parentExe, ch)) return parentExe;
+    }
+  }
+  return '';
+}
+
+function extractWin32ExePathsFromLnkBuffer(buf, channel) {
+  if (!buf || !buf.length || buf.length > 512 * 1024) return [];
+  const ch = normalizeWin32Channel(channel);
+  const pattern =
+    ch === 'insiders'
+      ? /[A-Za-z]:\\[^\0\r\n"<>|*?]+?\\Antigravity - Insiders\.exe/gi
+      : /[A-Za-z]:\\[^\0\r\n"<>|*?]+?\\Antigravity\.exe/gi;
+  const out = [];
+  const seen = new Set();
+  for (const enc of ['utf16le', 'latin1']) {
+    const text = buf.toString(enc);
+    pattern.lastIndex = 0;
+    let m;
+    while ((m = pattern.exec(text)) !== null) {
+      const cand = m[0];
+      const key = cand.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(cand);
+      }
+    }
+  }
+  return out;
+}
+
+function scanWin32LnkHeuristicForHostExe(channel, env = process.env, homeDir = os.homedir()) {
+  const ch = normalizeWin32Channel(channel);
+  const customDirs = env.AG_WIN32_LNK_DIRS
+    ? String(env.AG_WIN32_LNK_DIRS)
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : null;
+  const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+  const progData = env.ProgramData || 'C:\\ProgramData';
+  const userProfile = env.USERPROFILE || homeDir;
+  const dirs = customDirs || [
+    path.join(userProfile, 'Desktop'),
+    path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    path.join(progData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar')
+  ];
+
+  const walk = (dir, depth) => {
+    if (!dir || depth < 0) return '';
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return '';
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (depth > 0) {
+          const hit = walk(full, depth - 1);
+          if (hit) return hit;
+        }
+      } else if (ent.isFile() && /\.lnk$/i.test(ent.name) && /antigravity/i.test(ent.name)) {
+        try {
+          const buf = fs.readFileSync(full);
+          const cands = extractWin32ExePathsFromLnkBuffer(buf, ch);
+          for (const cand of cands) {
+            if (validateWin32HostExe(cand, ch)) return cand;
+          }
+        } catch {}
+      }
+    }
+    return '';
+  };
+
+  for (const d of dirs) {
+    const hit = walk(d, 3);
+    if (hit) return hit;
+  }
+  return '';
+}
+
+function resolveWin32HostExeFast({
+  channel,
+  targetDir,
+  explicitExe = '',
+  configWin32HostExe = null,
+  runningProcs = null,
+  env = process.env,
+  homeDir = os.homedir(),
+  writeCache = true
+} = {}) {
+  const ch = normalizeWin32Channel(channel);
+  const envOverride = ch === 'insiders' ? env.ANTIGRAVITY_INSIDERS_EXE : env.ANTIGRAVITY_EXE;
+  const cfgOverride =
+    configWin32HostExe && typeof configWin32HostExe === 'object' ? configWin32HostExe[ch] : '';
+
+  // 1. Explicit override (CLI --app-exe > env > user/config.json win32HostExe)
+  for (const [cand, src] of [
+    [explicitExe, 'cli-arg'],
+    [envOverride, 'env'],
+    [cfgOverride, 'user-config']
+  ]) {
+    if (cand) {
+      const v = validateWin32HostExe(cand, ch);
+      if (v) return { exePath: v.exePath, source: src };
+    }
+  }
+
+  // 2. Running process ExecutablePath (strictly same channel!)
+  if (Array.isArray(runningProcs)) {
+    for (const p of runningProcs) {
+      if (normalizeWin32Channel(p?.channel) !== ch) continue;
+      const v = validateWin32HostExe(p?.exePath, ch);
+      if (v) {
+        if (writeCache && targetDir) writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, 'running-process');
+        return { exePath: v.exePath, source: 'running-process' };
+      }
+    }
+  }
+
+  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting
+  if (targetDir) {
+    const cache = readWin32HostExeCache(targetDir);
+    const entry = cache.channels[ch];
+    if (entry && entry.exePath) {
+      const v = validateWin32HostExe(entry.exePath, ch);
+      if (v) {
+        if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+          writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, entry.source || 'cache');
+        }
+        return { exePath: v.exePath, source: `cache:${entry.source || 'discovered'}` };
+      }
+    }
+  }
+
+  // 4. Default install locations (%LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%)
+  for (const cand of getWin32DefaultExeCandidates(ch, env, homeDir)) {
+    const v = validateWin32HostExe(cand, ch);
+    if (v) return { exePath: v.exePath, source: 'default-dir' };
+  }
+
+  // 5. Pure-fs PATH scan (direct exe or bin\..\Antigravity.exe, zero `where` spawn)
+  const pathHit = scanWin32PathForHostExe(ch, env);
+  if (pathHit) {
+    if (writeCache && targetDir) writeWin32HostExeCacheEntry(targetDir, ch, pathHit, 'path-scan');
+    return { exePath: pathHit, source: 'path-scan' };
+  }
+
+  // 6. Pure-Node .lnk heuristic scan (UTF-16LE + latin1, zero PowerShell, works under ConstrainedLanguage)
+  const lnkHit = scanWin32LnkHeuristicForHostExe(ch, env, homeDir);
+  if (lnkHit) {
+    if (writeCache && targetDir) writeWin32HostExeCacheEntry(targetDir, ch, lnkHit, 'lnk-heuristic');
+    return { exePath: lnkHit, source: 'lnk-heuristic' };
+  }
+
+  return { exePath: '', source: null };
+}
+// __AG_WIN32_EXE_SHARED_END__
+
+function readUserConfigWin32HostExe(targetDir) {
+  if (!targetDir) return null;
+  try {
+    const p = path.join(targetDir, 'user', 'config.json');
+    if (!fs.existsSync(p)) return null;
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
+    if (parsed && typeof parsed.win32HostExe === 'object' && !Array.isArray(parsed.win32HostExe)) {
+      return parsed.win32HostExe;
+    }
+  } catch {}
+  return null;
+}
+
 function buildWin32LnkSpecsPs() {
   return [
     `$lnkSpecs = if ($env:AG_WIN32_LNK_DIRS) {`,
-    `  @($env:AG_WIN32_LNK_DIRS -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { @{ dir = $_; recurse = $true; depth = 2 } })`,
+    `  @($env:AG_WIN32_LNK_DIRS -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { @{ dir = $_; recurse = $true; depth = 3 } })`,
     `} else {`,
     `  @(`,
     `    @{ dir = [Environment]::GetFolderPath('Desktop'); recurse = $false; depth = 0 },`,
     `    @{ dir = [Environment]::GetFolderPath('CommonDesktopDirectory'); recurse = $false; depth = 0 },`,
-    `    @{ dir = (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'); recurse = $true; depth = 2 },`,
-    `    @{ dir = (Join-Path $env:ProgramData 'Microsoft\\Windows\\Start Menu\\Programs'); recurse = $true; depth = 2 },`,
+    `    @{ dir = [Environment]::GetFolderPath('Startup'); recurse = $false; depth = 0 },`,
+    `    @{ dir = [Environment]::GetFolderPath('CommonStartup'); recurse = $false; depth = 0 },`,
+    `    @{ dir = (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'); recurse = $true; depth = 3 },`,
+    `    @{ dir = (Join-Path $env:ProgramData 'Microsoft\\Windows\\Start Menu\\Programs'); recurse = $true; depth = 3 },`,
     `    @{ dir = (Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'); recurse = $false; depth = 0 }`,
     `  ) | Where-Object { $_.dir -and (Test-Path -LiteralPath $_.dir) }`,
     `}`,
@@ -426,30 +1013,239 @@ function buildWin32LnkSpecsPs() {
   ];
 }
 
-function readHostVersionAndProcesses(channel = 'auto') {
+function buildWin32ShellRegistryPatchPs() {
+  return [
+    `$regPatched = @(); $regAlready = @()`,
+    `$hkcuClasses = if ($env:AG_WIN32_SHELL_REG_HKCU) { $env:AG_WIN32_SHELL_REG_HKCU } else { 'HKCU:\\Software\\Classes' }`,
+    `$hklmClasses = if ($env:AG_WIN32_SHELL_REG_HKLM) { $env:AG_WIN32_SHELL_REG_HKLM } else { 'HKLM:\\Software\\Classes' }`,
+    `$shellContainers = @('Directory\\shell', 'Directory\\Background\\shell', '*\\shell', 'Drive\\shell')`,
+    `function Resolve-AgRegTarget([string]$rawPath) {`,
+    `  if ($rawPath -match '^HKCU:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Sub = $matches[1].TrimEnd('\\'); Prefix = 'HKCU:\\' + $matches[1].TrimEnd('\\') } }`,
+    `  if ($rawPath -match '^HKLM:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Sub = $matches[1].TrimEnd('\\'); Prefix = 'HKLM:\\' + $matches[1].TrimEnd('\\') } }`,
+    `  return $null`,
+    `}`,
+    `$hkcuReg = Resolve-AgRegTarget $hkcuClasses`,
+    `$hklmReg = Resolve-AgRegTarget $hklmClasses`,
+    `function Test-AgTargetLeaf([string]$cmdText) {`,
+    `  if (-not $cmdText) { return $null }`,
+    `  $m = [regex]::Match($cmdText.Trim(), '^(?:"([^"]+\\.exe)"|([^\\s"]+\\.exe))(?:\\s+(.*))?$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)`,
+    `  if (-not $m.Success) { return $null }`,
+    `  $exe = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }`,
+    `  $tail = if ($m.Groups[3].Success) { $m.Groups[3].Value.Trim() } else { '' }`,
+    `  $leaf = [IO.Path]::GetFileName($exe)`,
+    `  $ok = (($leaf -ieq 'Antigravity.exe' -and $allowStable) -or ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders))`,
+    `  if (-not $ok) { return $null }`,
+    `  return @{ exe = $exe; tail = $tail; hasFlag = ($tail -match '(^|\\s)--remote-debugging-port(=|\\s|$)') }`,
+    `}`,
+    `function Patch-AgShellVerb([string]$relVerbPath) {`,
+    `  if ($hkcuReg -and $hklmReg) {`,
+    `    $verbSub = "$($hkcuReg.Sub)\\$relVerbPath"; $cmdSub = "$verbSub\\command"`,
+    `    $hklmVerbSub = "$($hklmReg.Sub)\\$relVerbPath"; $hklmCmdSub = "$hklmVerbSub\\command"`,
+    `    $hkcuCmd = "$($hkcuReg.Prefix)\\$relVerbPath\\command"`,
+    `    $hklmCmd = "$($hklmReg.Prefix)\\$relVerbPath\\command"`,
+    `    $hkcuCmdKey = $null; $hklmCmdKey = $null`,
+    `    try {`,
+    `      $hkcuCmdKey = $hkcuReg.Hive.OpenSubKey($cmdSub)`,
+    `      $srcKey = $null; $srcCmdPath = $null`,
+    `      if ($hkcuCmdKey) { $srcKey = $hkcuCmdKey; $srcCmdPath = $hkcuCmd } else { $hklmCmdKey = $hklmReg.Hive.OpenSubKey($hklmCmdSub); if ($hklmCmdKey) { $srcKey = $hklmCmdKey; $srcCmdPath = $hklmCmd } }`,
+    `      if (-not $srcKey) { return }`,
+    `      $rawCmd = [string]$srcKey.GetValue('')`,
+    `      $parsed = Test-AgTargetLeaf $rawCmd`,
+    `      if ($null -eq $parsed) { return }`,
+    `      if ($parsed.hasFlag) { $script:regAlready += $srcCmdPath; return }`,
+    `      $newCmd = if ($parsed.tail) { '"' + $parsed.exe + '" --remote-debugging-port=0 ' + $parsed.tail } else { '"' + $parsed.exe + '" --remote-debugging-port=0' }`,
+    `      $hkcuVerbCheck = $hkcuReg.Hive.OpenSubKey($verbSub)`,
+    `      $createdVerb = ($null -eq $hkcuVerbCheck)`,
+    `      if ($hkcuVerbCheck) { $hkcuVerbCheck.Dispose() }`,
+    `      $shadowedHklm = ($null -eq $hkcuCmdKey)`,
+    `      if ($shadowedHklm) {`,
+    `        $hkcuVerbWrite = $hkcuReg.Hive.CreateSubKey($verbSub, $true)`,
+    `        if ($hkcuVerbWrite) {`,
+    `          try {`,
+    `            $srcVerbKey = $hklmReg.Hive.OpenSubKey($hklmVerbSub)`,
+    `            if ($srcVerbKey) {`,
+    `              try {`,
+    `                $defVerbTitle = $srcVerbKey.GetValue(''); if ($null -ne $defVerbTitle -and [string]$defVerbTitle -ne '') { $hkcuVerbWrite.SetValue('', [string]$defVerbTitle) }`,
+    `                $iconVal = $srcVerbKey.GetValue('Icon'); if ($null -ne $iconVal -and [string]$iconVal -ne '') { $hkcuVerbWrite.SetValue('Icon', [string]$iconVal) }`,
+    `              } finally { $srcVerbKey.Dispose() }`,
+    `            }`,
+    `            if ($createdVerb) { $hkcuVerbWrite.SetValue('ChuanbanThemeCreatedVerbKey', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `          } finally { $hkcuVerbWrite.Dispose() }`,
+    `        }`,
+    `      }`,
+    `      $hkcuCmdWrite = $hkcuReg.Hive.CreateSubKey($cmdSub, $true)`,
+    `      if ($hkcuCmdWrite) {`,
+    `        try {`,
+    `          if ($shadowedHklm) { $hkcuCmdWrite.SetValue('ChuanbanThemeShadowedHklm', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `          $hkcuCmdWrite.SetValue('', $newCmd)`,
+    `          $script:regPatched += $hkcuCmd`,
+    `        } finally { $hkcuCmdWrite.Dispose() }`,
+    `      }`,
+    `    } catch {} finally {`,
+    `      if ($hkcuCmdKey) { $hkcuCmdKey.Dispose() }`,
+    `      if ($hklmCmdKey) { $hklmCmdKey.Dispose() }`,
+    `    }`,
+    `    return`,
+    `  }`,
+    `  $hkcuVerb = Join-Path $hkcuClasses $relVerbPath`,
+    `  $hkcuCmd = Join-Path $hkcuVerb 'command'`,
+    `  $hklmVerb = Join-Path $hklmClasses $relVerbPath`,
+    `  $hklmCmd = Join-Path $hklmVerb 'command'`,
+    `  $srcCmdPath = if (Test-Path -LiteralPath $hkcuCmd) { $hkcuCmd } elseif (Test-Path -LiteralPath $hklmCmd) { $hklmCmd } else { $null }`,
+    `  if (-not $srcCmdPath) { return }`,
+    `  try {`,
+    `    $rawCmd = [string](Get-Item -LiteralPath $srcCmdPath -ErrorAction Stop).GetValue('')`,
+    `    $parsed = Test-AgTargetLeaf $rawCmd`,
+    `    if ($null -eq $parsed) { return }`,
+    `    if ($parsed.hasFlag) { $script:regAlready += $srcCmdPath; return }`,
+    `    $newCmd = if ($parsed.tail) { '"' + $parsed.exe + '" --remote-debugging-port=0 ' + $parsed.tail } else { '"' + $parsed.exe + '" --remote-debugging-port=0' }`,
+    `    $createdVerb = -not (Test-Path -LiteralPath $hkcuVerb)`,
+    `    $shadowedHklm = -not (Test-Path -LiteralPath $hkcuCmd)`,
+    `    if (-not (Test-Path -LiteralPath $hkcuCmd)) { [void](New-Item -Path $hkcuCmd -Force -ErrorAction Stop) }`,
+    `    if ($shadowedHklm -and (Test-Path -LiteralPath $hklmVerb)) {`,
+    `      $srcVerbItem = Get-Item -LiteralPath $hklmVerb -ErrorAction SilentlyContinue`,
+    `      if ($srcVerbItem) {`,
+    `        $defVerbTitle = $srcVerbItem.GetValue('')`,
+    `        if ($null -ne $defVerbTitle -and [string]$defVerbTitle -ne '') { Set-ItemProperty -LiteralPath $hkcuVerb -Name '(Default)' -Value ([string]$defVerbTitle) -ErrorAction SilentlyContinue }`,
+    `        $iconVal = $srcVerbItem.GetValue('Icon')`,
+    `        if ($null -ne $iconVal -and [string]$iconVal -ne '') { Set-ItemProperty -LiteralPath $hkcuVerb -Name 'Icon' -Value ([string]$iconVal) -ErrorAction SilentlyContinue }`,
+    `      }`,
+    `      if ($createdVerb) { Set-ItemProperty -LiteralPath $hkcuVerb -Name 'ChuanbanThemeCreatedVerbKey' -Value 1 -Type DWord -ErrorAction SilentlyContinue }`,
+    `      Set-ItemProperty -LiteralPath $hkcuCmd -Name 'ChuanbanThemeShadowedHklm' -Value 1 -Type DWord -ErrorAction SilentlyContinue`,
+    `    }`,
+    `    Set-ItemProperty -LiteralPath $hkcuCmd -Name '(Default)' -Value $newCmd -ErrorAction Stop`,
+    `    $script:regPatched += $hkcuCmd`,
+    `  } catch {}`,
+    `}`,
+    `foreach ($container in $shellContainers) {`,
+    `  $verbNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)`,
+    `  if ($hkcuReg -and $hklmReg) {`,
+    `    foreach ($rr in @($hkcuReg, $hklmReg)) {`,
+    `      $ck = $rr.Hive.OpenSubKey("$($rr.Sub)\\$container")`,
+    `      if ($ck) { try { foreach ($sn in $ck.GetSubKeyNames()) { [void]$verbNames.Add($sn) } } finally { $ck.Dispose() } }`,
+    `    }`,
+    `  } else {`,
+    `    foreach ($root in @($hkcuClasses, $hklmClasses)) {`,
+    `      $cPath = Join-Path $root $container`,
+    `      if (Test-Path -LiteralPath $cPath) {`,
+    `        Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { [void]$verbNames.Add($_.PSChildName) }`,
+    `      }`,
+    `    }`,
+    `  }`,
+    `  foreach ($vn in $verbNames) { Patch-AgShellVerb (Join-Path $container $vn) }`,
+    `}`,
+    `foreach ($appRel in @('Applications\\Antigravity.exe\\shell\\open', 'Applications\\Antigravity - Insiders.exe\\shell\\open', 'antigravity\\shell\\open', 'antigravity-insiders\\shell\\open')) {`,
+    `  Patch-AgShellVerb $appRel`,
+    `}`
+  ];
+}
+
+function buildWin32ShellRegistryCleanPs() {
+  return [
+    `$hkcuClasses = if ($env:AG_WIN32_SHELL_REG_HKCU) { $env:AG_WIN32_SHELL_REG_HKCU } else { 'HKCU:\\Software\\Classes' }`,
+    `$shellContainers = @('Directory\\shell', 'Directory\\Background\\shell', '*\\shell', 'Drive\\shell')`,
+    `function Resolve-AgRegTargetClean([string]$rawPath) {`,
+    `  if ($rawPath -match '^HKCU:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Sub = $matches[1].TrimEnd('\\') } }`,
+    `  if ($rawPath -match '^HKLM:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Sub = $matches[1].TrimEnd('\\') } }`,
+    `  return $null`,
+    `}`,
+    `$hkcuRegClean = Resolve-AgRegTargetClean $hkcuClasses`,
+    `function Clean-AgShellVerb([string]$relVerbPath) {`,
+    `  if ($hkcuRegClean) {`,
+    `    $verbSub = "$($hkcuRegClean.Sub)\\$relVerbPath"; $cmdSub = "$verbSub\\command"`,
+    `    $cmdKey = $null`,
+    `    try {`,
+    `      $cmdKey = $hkcuRegClean.Hive.OpenSubKey($cmdSub, $true)`,
+    `      if (-not $cmdKey) { return }`,
+    `      $rawCmd = [string]$cmdKey.GetValue('')`,
+    `      if ($rawCmd -notmatch 'Antigravity( - Insiders)?\\.exe') { return }`,
+    `      $shadowed = ($cmdKey.GetValue('ChuanbanThemeShadowedHklm') -eq 1)`,
+    `      if ($shadowed) {`,
+    `        $createdByUs = $false`,
+    `        $verbKey = $hkcuRegClean.Hive.OpenSubKey($verbSub)`,
+    `        if ($verbKey) { try { $createdByUs = ($verbKey.GetValue('ChuanbanThemeCreatedVerbKey') -eq 1) } finally { $verbKey.Dispose() } }`,
+    `        $cmdKey.Dispose(); $cmdKey = $null`,
+    `        if ($createdByUs) { $hkcuRegClean.Hive.DeleteSubKeyTree($verbSub, $false) } else { $hkcuRegClean.Hive.DeleteSubKeyTree($cmdSub, $false) }`,
+    `        return`,
+    `      }`,
+    `      $cleaned = ([regex]::Replace($rawCmd, '(?i)(?<=\\s)--remote-debugging-port(=\\d+)?(?=\\s|$)', '') -replace '\\s{2,}', ' ').Trim()`,
+    `      if ($cleaned -ne $rawCmd.Trim()) { $cmdKey.SetValue('', $cleaned) }`,
+    `    } catch {} finally { if ($cmdKey) { $cmdKey.Dispose() } }`,
+    `    return`,
+    `  }`,
+    `  $hkcuVerb = Join-Path $hkcuClasses $relVerbPath`,
+    `  $hkcuCmd = Join-Path $hkcuVerb 'command'`,
+    `  if (-not (Test-Path -LiteralPath $hkcuCmd)) { return }`,
+    `  try {`,
+    `    $cmdItem = Get-Item -LiteralPath $hkcuCmd -ErrorAction Stop`,
+    `    $rawCmd = [string]$cmdItem.GetValue('')`,
+    `    if ($rawCmd -notmatch 'Antigravity( - Insiders)?\\.exe') { return }`,
+    `    $shadowed = ($cmdItem.GetValue('ChuanbanThemeShadowedHklm') -eq 1)`,
+    `    if ($shadowed) {`,
+    `      $verbItem = Get-Item -LiteralPath $hkcuVerb -ErrorAction SilentlyContinue`,
+    `      if ($verbItem -and ($verbItem.GetValue('ChuanbanThemeCreatedVerbKey') -eq 1)) {`,
+    `        Remove-Item -LiteralPath $hkcuVerb -Recurse -Force -ErrorAction SilentlyContinue`,
+    `      } else {`,
+    `        Remove-Item -LiteralPath $hkcuCmd -Recurse -Force -ErrorAction SilentlyContinue`,
+    `      }`,
+    `      return`,
+    `    }`,
+    `    $cleaned = ([regex]::Replace($rawCmd, '(?i)(?<=\\s)--remote-debugging-port(=\\d+)?(?=\\s|$)', '') -replace '\\s{2,}', ' ').Trim()`,
+    `    if ($cleaned -ne $rawCmd.Trim()) { Set-ItemProperty -LiteralPath $hkcuCmd -Name '(Default)' -Value $cleaned -ErrorAction SilentlyContinue }`,
+    `  } catch {}`,
+    `}`,
+    `foreach ($container in $shellContainers) {`,
+    `  if ($hkcuRegClean) {`,
+    `    $ck = $hkcuRegClean.Hive.OpenSubKey("$($hkcuRegClean.Sub)\\$container")`,
+    `    if ($ck) {`,
+    `      $subs = @(); try { $subs = $ck.GetSubKeyNames() } finally { $ck.Dispose() }`,
+    `      foreach ($sn in $subs) { Clean-AgShellVerb "$container\\$sn" }`,
+    `    }`,
+    `  } else {`,
+    `    $cPath = Join-Path $hkcuClasses $container`,
+    `    if (Test-Path -LiteralPath $cPath) {`,
+    `      Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { Clean-AgShellVerb (Join-Path $container $_.PSChildName) }`,
+    `    }`,
+    `  }`,
+    `}`,
+    `foreach ($appRel in @('Applications\\Antigravity.exe\\shell\\open', 'Applications\\Antigravity - Insiders.exe\\shell\\open', 'antigravity\\shell\\open', 'antigravity-insiders\\shell\\open')) {`,
+    `  Clean-AgShellVerb $appRel`,
+    `}`
+  ];
+}
+
+function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
   const home = os.homedir();
   const allowStable = channel !== 'insiders';
   const allowInsiders = channel !== 'stable';
+  const targetDir = opts.targetDir || path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const explicitAppExe = String(opts.appExe ?? getArg('--app-exe', '') ?? '').trim();
+  const configWin32HostExe = opts.configWin32HostExe ?? readUserConfigWin32HostExe(targetDir);
   let appVersion = null;
+  const channelVersions = { stable: null, insiders: null };
+  const detectedExes = { stable: '', insiders: '' };
   let runningProcesses = [];
   let launcherInstalled = false;
 
   if (process.platform === 'darwin') {
-    const appCandidates =
-      channel === 'insiders'
-        ? ['/Applications/Antigravity - Insiders.app', path.join(home, 'Applications/Antigravity - Insiders.app')]
-        : ['/Applications/Antigravity.app', path.join(home, 'Applications/Antigravity.app'), '/Applications/Antigravity - Insiders.app'];
-    for (const appBundle of appCandidates) {
-      const infoPlist = path.join(appBundle, 'Contents', 'Info.plist');
-      if (!fs.existsSync(infoPlist)) continue;
-      try {
-        const xml = fs.readFileSync(infoPlist, 'utf8');
-        const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
-        if (m && m[1]) {
-          appVersion = m[1].trim();
-          break;
-        }
-      } catch {}
+    const channelBundles = {
+      stable: ['/Applications/Antigravity.app', path.join(home, 'Applications/Antigravity.app')],
+      insiders: ['/Applications/Antigravity - Insiders.app', path.join(home, 'Applications/Antigravity - Insiders.app')]
+    };
+    for (const [ch, bundles] of Object.entries(channelBundles)) {
+      if ((ch === 'stable' && !allowStable) || (ch === 'insiders' && !allowInsiders)) continue;
+      for (const appBundle of bundles) {
+        const infoPlist = path.join(appBundle, 'Contents', 'Info.plist');
+        if (!fs.existsSync(infoPlist)) continue;
+        try {
+          const xml = fs.readFileSync(infoPlist, 'utf8');
+          const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+          if (m && m[1]) {
+            channelVersions[ch] = m[1].trim();
+            break;
+          }
+        } catch {}
+      }
     }
     const launcherApp =
       channel === 'insiders'
@@ -486,35 +1282,68 @@ function readHostVersionAndProcesses(channel = 'auto') {
       }
     }
   } else if (process.platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-    const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-    const exeCandidates =
-      channel === 'insiders'
-        ? [
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
-            path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ]
-        : [
-            path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-            path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ];
-    const existingExe = exeCandidates.find((p) => fs.existsSync(p)) || '';
+    const fastStable = allowStable
+      ? resolveWin32HostExeFast({
+          channel: 'stable',
+          targetDir,
+          explicitExe: explicitAppExe,
+          configWin32HostExe,
+          homeDir: home
+        })
+      : { exePath: '', source: null };
+    const fastInsiders = allowInsiders
+      ? resolveWin32HostExeFast({
+          channel: 'insiders',
+          targetDir,
+          explicitExe: explicitAppExe,
+          configWin32HostExe,
+          homeDir: home
+        })
+      : { exePath: '', source: null };
+    let stableExe = fastStable.exePath;
+    let insidersExe = fastInsiders.exePath;
     const psProbe = [
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
       `$ErrorActionPreference = 'SilentlyContinue'`,
       `$allowStable = $${allowStable ? 'true' : 'false'}`,
       `$allowInsiders = $${allowInsiders ? 'true' : 'false'}`,
-      `$ver = $null`,
-      existingExe ? `$ver = (Get-Item -LiteralPath '${existingExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '',
+      `$stableVer = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+      `$insidersVer = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
       `$procs = @()`,
       `try { $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -notmatch '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node' } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; exe = [string]$_.ExecutablePath; cmd = [string]$_.CommandLine } }) } catch {}`,
       `if ($procs.Count -eq 0) { $byName = Get-Process -Name 'Antigravity','Antigravity - Insiders' -ErrorAction SilentlyContinue | Group-Object ProcessName; $procs = @(foreach ($g in $byName) { $p = ($g.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); if ($null -eq $p) { $p = $g.Group | Select-Object -First 1 }; if ($null -ne $p) { $exePath = ''; try { $exePath = [string]$p.Path } catch {}; @{ pid = [int]$p.Id; name = ([string]$p.ProcessName + '.exe'); exe = $exePath; cmd = '' } } }) }`,
       `$lnkOk = $false`,
-      `$wsh = New-Object -ComObject WScript.Shell`,
+      `$lnkStableExe = ''`,
+      `$lnkInsidersExe = ''`,
+      `try {`,
+      `  $wsh = New-Object -ComObject WScript.Shell`,
       ...buildWin32LnkSpecsPs(),
-      `foreach ($spec in $lnkSpecs) { $dk = ([string]$spec.dir).ToLowerInvariant(); if ($seenLnkDirs.ContainsKey($dk)) { continue }; $seenLnkDirs[$dk] = $true; $items = if ($spec.recurse) { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -Recurse -Depth $spec.depth -ErrorAction SilentlyContinue } else { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue }; foreach ($item in $items) { try { $s = $wsh.CreateShortcut($item.FullName); $leaf = [IO.Path]::GetFileName([string]$s.TargetPath); $matchTarget = (($leaf -ieq 'Antigravity.exe' -and $allowStable) -or ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders)); if ($matchTarget -and ($s.Arguments -match '--remote-debugging-port')) { $lnkOk = $true } } catch {} } }`,
-      `@{ appVersion = $ver; launcherInstalled = $lnkOk; procs = $procs } | ConvertTo-Json -Compress -Depth 4`
+      `  foreach ($spec in $lnkSpecs) { $dk = ([string]$spec.dir).ToLowerInvariant(); if ($seenLnkDirs.ContainsKey($dk)) { continue }; $seenLnkDirs[$dk] = $true; $items = if ($spec.recurse) { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -Recurse -Depth $spec.depth -ErrorAction SilentlyContinue } else { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue }; foreach ($item in $items) { try { $s = $wsh.CreateShortcut($item.FullName); $tp = [string]$s.TargetPath; $leaf = [IO.Path]::GetFileName($tp); $isS = ($leaf -ieq 'Antigravity.exe' -and $allowStable); $isI = ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders); if ($isS -and -not $lnkStableExe -and (Test-Path -LiteralPath $tp)) { $lnkStableExe = $tp }; if ($isI -and -not $lnkInsidersExe -and (Test-Path -LiteralPath $tp)) { $lnkInsidersExe = $tp }; if (($isS -or $isI) -and ($s.Arguments -match '--remote-debugging-port')) { $lnkOk = $true } } catch {} } }`,
+      `} catch {}`,
+      `$regStableExe = ''`,
+      `$regInsidersExe = ''`,
+      `foreach ($apRoot in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths')) {`,
+      `  if ($allowStable -and -not $regStableExe) { try { $v = (Get-ItemProperty -LiteralPath (Join-Path $apRoot 'Antigravity.exe') -ErrorAction Stop).'(default)'; if ($v) { $regStableExe = [string]$v } } catch {} }`,
+      `  if ($allowInsiders -and -not $regInsidersExe) { try { $v = (Get-ItemProperty -LiteralPath (Join-Path $apRoot 'Antigravity - Insiders.exe') -ErrorAction Stop).'(default)'; if ($v) { $regInsidersExe = [string]$v } } catch {} }`,
+      `}`,
+      `if (($allowStable -and -not $regStableExe) -or ($allowInsiders -and -not $regInsidersExe)) {`,
+      `  foreach ($uRoot in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')) {`,
+      `    try {`,
+      `      Get-ItemProperty -Path $uRoot -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Antigravity*' } | ForEach-Object {`,
+      `        $dn = [string]$_.DisplayName`,
+      `        $isIns = ($dn -match 'Insiders')`,
+      `        $cand = ''`,
+      `        if ($_.InstallLocation) { $cand = Join-Path ([string]$_.InstallLocation) $(if ($isIns) { 'Antigravity - Insiders.exe' } else { 'Antigravity.exe' }) }`,
+      `        if ((-not $cand -or -not (Test-Path -LiteralPath $cand)) -and $_.DisplayIcon) { $cand = (([string]$_.DisplayIcon) -replace ',\\s*-?\\d+$', '').Trim().Trim('"') }`,
+      `        if ($cand -and (Test-Path -LiteralPath $cand)) {`,
+      `          if ($isIns -and $allowInsiders -and -not $regInsidersExe) { $regInsidersExe = $cand }`,
+      `          elseif (-not $isIns -and $allowStable -and -not $regStableExe) { $regStableExe = $cand }`,
+      `        }`,
+      `      }`,
+      `    } catch {}`,
+      `  }`,
+      `}`,
+      `@{ stableVersion = $stableVer; insidersVersion = $insidersVer; launcherInstalled = $lnkOk; lnkStableExe = $lnkStableExe; lnkInsidersExe = $lnkInsidersExe; regStableExe = $regStableExe; regInsidersExe = $regInsidersExe; procs = $procs } | ConvertTo-Json -Compress -Depth 4`
     ]
       .filter(Boolean)
       .join('\n');
@@ -526,18 +1355,51 @@ function readHostVersionAndProcesses(channel = 'auto') {
     if (r.status === 0 && r.stdout && r.stdout.trim()) {
       try {
         const info = JSON.parse(r.stdout.trim());
-        if (info.appVersion) appVersion = String(info.appVersion).trim();
+        if (typeof info.stableVersion === 'string' && info.stableVersion.trim()) {
+          channelVersions.stable = info.stableVersion.trim();
+        }
+        if (typeof info.insidersVersion === 'string' && info.insidersVersion.trim()) {
+          channelVersions.insiders = info.insidersVersion.trim();
+        }
         launcherInstalled = Boolean(info.launcherInstalled);
+
+        const tryAcceptDiscovered = (ch, rawPath, src) => {
+          const valid = validateWin32HostExe(rawPath, ch);
+          if (!valid) return '';
+          writeWin32HostExeCacheEntry(targetDir, ch, valid.exePath, src);
+          return valid.exePath;
+        };
+        if (allowStable && !stableExe) {
+          stableExe =
+            tryAcceptDiscovered('stable', info.lnkStableExe, 'ps-lnk') ||
+            tryAcceptDiscovered('stable', info.regStableExe, 'ps-registry') ||
+            '';
+        }
+        if (allowInsiders && !insidersExe) {
+          insidersExe =
+            tryAcceptDiscovered('insiders', info.lnkInsidersExe, 'ps-lnk') ||
+            tryAcceptDiscovered('insiders', info.regInsidersExe, 'ps-registry') ||
+            '';
+        }
+
         const rawProcs = Array.isArray(info.procs) ? info.procs : info.procs ? [info.procs] : [];
         runningProcesses = rawProcs
           .map((p) => {
             const ch = /insiders/i.test(p.name || p.exe || '') ? 'insiders' : 'stable';
             const cmd = String(p.cmd || '');
+            const procExe = String(p.exe || '').trim();
+            if (procExe && validateWin32HostExe(procExe, ch)) {
+              writeWin32HostExeCacheEntry(targetDir, ch, procExe, 'running-process');
+              if (ch === 'stable' && !stableExe) stableExe = procExe;
+              if (ch === 'insiders' && !insidersExe) insidersExe = procExe;
+            }
+            // Strictly same-channel fallback — NEVER backfill an Insiders process with a Stable exe (or vice versa)!
+            const sameChannelExe = ch === 'insiders' ? insidersExe : stableExe;
             return {
               pid: Number(p.pid) || 0,
               channel: ch,
               appPath: '',
-              exePath: String(p.exe || existingExe || ''),
+              exePath: procExe || sameChannelExe || '',
               cmd,
               hasCdpFlag: /--remote-debugging-port(?:=|\s|$)/i.test(cmd)
             };
@@ -546,32 +1408,53 @@ function readHostVersionAndProcesses(channel = 'auto') {
             (p) =>
               p.pid > 0 && ((p.channel === 'stable' && allowStable) || (p.channel === 'insiders' && allowInsiders))
           );
-        if (!appVersion && runningProcesses[0]?.exePath && fs.existsSync(runningProcesses[0].exePath)) {
+
+        const versionProbes = [];
+        if (allowStable && !channelVersions.stable && stableExe) {
+          versionProbes.push(['stable', stableExe]);
+        }
+        if (allowInsiders && !channelVersions.insiders && insidersExe) {
+          versionProbes.push(['insiders', insidersExe]);
+        }
+        for (const [ch, exeToProbe] of versionProbes) {
+          if (!fs.existsSync(exeToProbe)) continue;
           const vRes = spawnSync(
             'powershell',
             [
               '-NoProfile',
               '-NonInteractive',
               '-Command',
-              `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath '${runningProcesses[0].exePath.replace(/'/g, "''")}').VersionInfo.ProductVersion`
+              `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath '${exeToProbe.replace(/'/g, "''")}').VersionInfo.ProductVersion`
             ],
             { windowsHide: true, encoding: 'utf8', timeout: 3000 }
           );
-          if (vRes.status === 0 && vRes.stdout.trim()) appVersion = vRes.stdout.trim();
+          if (vRes.status === 0 && vRes.stdout.trim()) {
+            channelVersions[ch] = vRes.stdout.trim();
+          }
         }
       } catch {}
     }
+    detectedExes.stable = stableExe || '';
+    detectedExes.insiders = insidersExe || '';
   } else {
     const desktopOverride = path.join(home, '.local', 'share', 'applications', 'antigravity.desktop');
     launcherInstalled =
       fs.existsSync(desktopOverride) && fs.readFileSync(desktopOverride, 'utf8').includes('--remote-debugging-port');
-    const pkgCandidates = ['/usr/share/antigravity/resources/app/package.json', '/opt/Antigravity/resources/app/package.json'];
-    for (const pkgPath of pkgCandidates) {
-      if (fs.existsSync(pkgPath)) {
+    const channelPkgs = {
+      stable: ['/usr/share/antigravity/resources/app/package.json', '/opt/Antigravity/resources/app/package.json'],
+      insiders: [
+        '/usr/share/antigravity-insiders/resources/app/package.json',
+        '/opt/Antigravity - Insiders/resources/app/package.json'
+      ]
+    };
+    for (const [ch, pkgCandidates] of Object.entries(channelPkgs)) {
+      if ((ch === 'stable' && !allowStable) || (ch === 'insiders' && !allowInsiders)) continue;
+      for (const pkgPath of pkgCandidates) {
+        if (!fs.existsSync(pkgPath)) continue;
         try {
           const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
           if (pkg.version) {
-            appVersion = String(pkg.version);
+            channelVersions[ch] = String(pkg.version).trim();
             break;
           }
         } catch {}
@@ -608,7 +1491,16 @@ function readHostVersionAndProcesses(channel = 'auto') {
     }
   }
 
-  return { appVersion, runningProcesses, launcherInstalled };
+  if (channel === 'insiders') {
+    appVersion = channelVersions.insiders;
+  } else if (channel === 'stable') {
+    appVersion = channelVersions.stable;
+  } else {
+    const runningCh = runningProcesses.find((p) => channelVersions[p.channel])?.channel;
+    appVersion = (runningCh ? channelVersions[runningCh] : null) || channelVersions.stable || channelVersions.insiders || null;
+  }
+
+  return { appVersion, channelVersions, detectedExes, runningProcesses, launcherInstalled };
 }
 
 async function detectEnvironment(channel = 'auto') {
@@ -819,6 +1711,7 @@ async function detectEnvironment(channel = 'auto') {
     channel,
     appExists: chInfo.appExists || insidersInfo.appExists || hostRuntime.runningProcesses.length > 0,
     appVersion: hostRuntime.appVersion,
+    channelVersions: hostRuntime.channelVersions,
     cdpStatus,
     launcherInstalled: hostRuntime.launcherInstalled,
     runningProcesses: hostRuntime.runningProcesses,
@@ -1092,6 +1985,7 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
                   pageType: document.documentElement ? document.documentElement.getAttribute('data-ag-page-type') : null,
                   waxSeal: document.documentElement ? document.documentElement.getAttribute('data-ag-wax-seal') : null,
                   dictCount: window.__ag_i18n_dict ? Object.keys(window.__ag_i18n_dict).length : 0,
+                  i18nObserverActive: Boolean(window.__ag_i18n_observer),
                   protoSafe: window.__ag_i18n_dict ? Object.getPrototypeOf(window.__ag_i18n_dict) === null : false,
                   pillMounted: pills.length > 0,
                   pillCount: pills.length,
@@ -1122,6 +2016,7 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
   let selected = null;
   let firstHostCandidate = null;
   let firstNullCandidate = null;
+  const hostPages = [];
 
   for (const candidate of pages) {
     const rawState = await evaluatePageState(candidate);
@@ -1135,9 +2030,9 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
     const cleanState = { ...rawState };
     delete cleanState.__isHost;
     if (isHost) {
-      if (cleanState.hasStyle === true) {
+      hostPages.push({ targetId: candidate.id, title: candidate.title, state: cleanState });
+      if (!selected && cleanState.hasStyle === true) {
         selected = { page: candidate, state: cleanState };
-        break;
       }
       if (!firstHostCandidate) {
         firstHostCandidate = { page: candidate, state: cleanState };
@@ -1149,12 +2044,14 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
     selected = firstHostCandidate || firstNullCandidate;
   }
   if (!selected) {
-    return { reachable: true, port, pages: 0, reason: 'No active workbench page target' };
+    return { reachable: true, port, pages: 0, hostPages: [], reason: 'No active workbench page target' };
   }
 
   return {
     reachable: true,
     port,
+    pages: hostPages.length > 0 ? hostPages.length : 1,
+    hostPages,
     targetId: selected.page.id,
     title: selected.page.title,
     state: selected.state
@@ -1246,9 +2143,9 @@ function ensureCdpLaunchers(channel = 'auto', options = {}) {
           '  <key>CFBundlePackageType</key>',
           '  <string>APPL</string>',
           '  <key>CFBundleShortVersionString</key>',
-          '  <string>6.0.3</string>',
+          '  <string>6.1.0</string>',
           '  <key>CFBundleVersion</key>',
-          '  <string>603</string>',
+          '  <string>610</string>',
           ...(iconBase ? ['  <key>CFBundleIconFile</key>', `  <string>${iconBase}</string>`] : []),
           '  <key>LSMinimumSystemVersion</key>',
           '  <string>12.0</string>',
@@ -1318,12 +2215,13 @@ function ensureCdpLaunchers(channel = 'auto', options = {}) {
       `    } catch { $skipped += $lnkPath }`,
       `  }`,
       `}`,
-      `@{ patched = $patched; already = $already; skipped = $skipped } | ConvertTo-Json -Compress -Depth 3`
+      ...buildWin32ShellRegistryPatchPs(),
+      `@{ patched = $patched; already = $already; skipped = $skipped; regPatched = $regPatched; regAlready = $regAlready } | ConvertTo-Json -Compress -Depth 3`
     ].join('\n');
     const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psPatch], {
       windowsHide: true,
       encoding: 'utf8',
-      timeout: 8000
+      timeout: 15000
     });
     try {
       const parsed = JSON.parse(String(r.stdout || '').trim() || '{}');
@@ -1332,10 +2230,12 @@ function ensureCdpLaunchers(channel = 'auto', options = {}) {
         platform: 'win32',
         patched: normArr(parsed.patched),
         already: normArr(parsed.already),
-        skipped: normArr(parsed.skipped)
+        skipped: normArr(parsed.skipped),
+        patchedRegistryCommands: normArr(parsed.regPatched),
+        alreadyRegistryCommands: normArr(parsed.regAlready)
       };
     } catch {
-      return { platform: 'win32', patched: [], already: [], skipped: [] };
+      return { platform: 'win32', patched: [], already: [], skipped: [], patchedRegistryCommands: [], alreadyRegistryCommands: [] };
     }
   }
 
@@ -1426,12 +2326,13 @@ function removeCdpLaunchers() {
       `      }`,
       `    } catch {}`,
       `  }`,
-      `}`
+      `}`,
+      ...buildWin32ShellRegistryCleanPs()
     ].join('\n');
     spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psClean], {
       windowsHide: true,
       stdio: 'ignore',
-      timeout: 8000
+      timeout: 15000
     });
     return;
   }
@@ -1458,12 +2359,19 @@ function inspectWindowsTaskXmlTriggers(rawXml) {
   const isTriggerEnabled = (block) => !/<Enabled>\s*false\s*<\/Enabled>/i.test(block);
   const hasIntervalRepetition = (block) =>
     /<Repetition\b[^>]*>[\s\S]*?<Interval>\s*[^<\s]+\s*<\/Interval>[\s\S]*?<\/Repetition>/i.test(block);
+  const allTriggerBlocks =
+    xml.match(
+      /<(?:Time|Calendar|Logon|Boot|Event|Idle|Registration|SessionStateChange)Trigger\b[^>]*>[\s\S]*?<\/(?:Time|Calendar|Logon|Boot|Event|Idle|Registration|SessionStateChange)Trigger>/gi
+    ) || [];
+  const triggerCount = allTriggerBlocks.length;
+  const enabledTriggerCount = allTriggerBlocks.filter(isTriggerEnabled).length;
+  const noTriggers = triggerCount === 0;
   const timedBlocks = xml.match(/<(?:TimeTrigger|CalendarTrigger)\b[^>]*>[\s\S]*?<\/(?:TimeTrigger|CalendarTrigger)>/gi) || [];
   const hasTimedRepetition = timedBlocks.some((block) => isTriggerEnabled(block) && hasIntervalRepetition(block));
   const logonBlocks = xml.match(/<LogonTrigger\b[^>]*>[\s\S]*?<\/LogonTrigger>/gi) || [];
   const logonHasRepetition = logonBlocks.some((block) => isTriggerEnabled(block) && hasIntervalRepetition(block));
   const legacyLogonOnlyRepetition = logonHasRepetition && !hasTimedRepetition;
-  return { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition };
+  return { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers };
 }
 
 function inspectWindowsKeepAliveTask(targetDir) {
@@ -1478,39 +2386,69 @@ function inspectWindowsKeepAliveTask(targetDir) {
       "    lastRunTime=$(if($i.LastRunTime -and $i.LastRunTime.Year -gt 2000){$i.LastRunTime.ToString('o')}else{$null});",
       "    lastTaskResult=$i.LastTaskResult",
       "  } | ConvertTo-Json -Compress",
-      "} catch { '{\"registered\":false}' }"
+      "} catch {",
+      "  [pscustomobject]@{ registered=$false; cimError=$_.Exception.Message } | ConvertTo-Json -Compress",
+      "}"
     ].join(' ');
     const infoRes = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 8000
     });
-    if (infoRes.status !== 0) {
-      return {
-        registered: null,
-        error: String(infoRes.stderr || infoRes.stdout || `powershell exit ${infoRes.status}`).trim()
-      };
+    let info = { registered: false, nextRunTime: null, lastRunTime: null, lastTaskResult: null, cimError: null };
+    if (infoRes.status === 0) {
+      try {
+        info = JSON.parse(String(infoRes.stdout || '').trim()) || info;
+      } catch {}
+    } else {
+      info.cimError = String(infoRes.error?.message || infoRes.stderr || infoRes.stdout || `powershell exit ${infoRes.status}`).trim();
     }
-    const info = JSON.parse(String(infoRes.stdout || '').trim());
-    if (!info.registered) {
-      return {
-        registered: false,
-        taskEnabled: false,
-        nextRunTime: null,
-        lastRunTime: null,
-        lastTaskResult: null,
-        hasTimedRepetition: false,
-        legacyLogonOnlyRepetition: false,
-        warning: '未找到 AntigravityThemeDaemon 计划任务，daemon 意外退出后不会被自动拉起'
-      };
-    }
+    const cimExtra = info.cimError ? { cimError: info.cimError } : {};
 
+    // Always verify via zero-WMI schtasks /Query /XML so transient CIM/WMI failures (e.g. 0x800700a4) never misreport an active task as missing/policy-blocked.
     const queryRes = spawnSync('schtasks', ['/Query', '/TN', 'AntigravityThemeDaemon', '/XML'], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 4000
     });
     if (queryRes.status !== 0) {
+      const queryErrText = String(queryRes.error?.message || queryRes.stderr || queryRes.stdout || '').trim();
+      const isSpawnOrTimeoutErr = Boolean(queryRes.error) || queryRes.status === null;
+      const isAccessDenied = /access is denied|拒绝访问|アクセスが拒否/i.test(queryErrText);
+      const queryExtra = queryErrText ? { queryError: queryErrText.slice(0, 240) } : {};
+      if (!info.registered && (isSpawnOrTimeoutErr || isAccessDenied)) {
+        return {
+          registered: null,
+          taskEnabled: null,
+          nextRunTime: null,
+          lastRunTime: null,
+          lastTaskResult: null,
+          hasTimedRepetition: null,
+          legacyLogonOnlyRepetition: null,
+          policyBlockedLikely: isAccessDenied,
+          ...cimExtra,
+          ...queryExtra,
+          warning: isAccessDenied
+            ? '查询 AntigravityThemeDaemon 计划任务被拒绝访问（可能以高权限/SYSTEM 注册或受策略限制），无法确认注册状态；请确认 Startup VBS 自启或以相应权限查看计划任务'
+            : `查询 AntigravityThemeDaemon 计划任务超时或异常（${queryErrText || 'status=null'}），无法确认注册状态`
+        };
+      }
+      if (!info.registered) {
+        return {
+          registered: false,
+          taskEnabled: false,
+          nextRunTime: null,
+          lastRunTime: null,
+          lastTaskResult: null,
+          hasTimedRepetition: false,
+          legacyLogonOnlyRepetition: false,
+          policyBlockedLikely: true,
+          ...cimExtra,
+          ...queryExtra,
+          warning:
+            '未找到 AntigravityThemeDaemon 计划任务（若本机安全策略/组策略拦截了 schtasks.exe，会导致 daemon 未常驻且冷启动 cdpAutoRelaunch 自愈无法自动触发；可改用开机启动目录 Startup VBS 常驻或手动执行 `node install.mjs relaunch`）'
+        };
+      }
       return {
         registered: true,
         taskEnabled: null,
@@ -1519,17 +2457,25 @@ function inspectWindowsKeepAliveTask(targetDir) {
         lastTaskResult: info.lastTaskResult ?? null,
         hasTimedRepetition: null,
         legacyLogonOnlyRepetition: null,
-        warning: `无法读取 AntigravityThemeDaemon 计划任务 XML（exit ${queryRes.status}）`
+        policyBlockedLikely: !isSpawnOrTimeoutErr || isAccessDenied,
+        ...cimExtra,
+        ...queryExtra,
+        warning: `无法读取 AntigravityThemeDaemon 计划任务 XML（exit ${queryRes.status}；若本机安全策略拦截了 schtasks.exe/reg.exe，daemon 保活与冷启动 cdpAutoRelaunch 自愈可能无法常驻，请确认 Startup VBS 自启或手动执行 relaunch）`
       };
     }
 
-    const { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition } = inspectWindowsTaskXmlTriggers(queryRes.stdout);
+    const { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers } =
+      inspectWindowsTaskXmlTriggers(queryRes.stdout);
 
     const installScriptPath = path.join(targetDir || resolveDefaultTargetDir(), 'install.mjs');
     const warning = !taskEnabled
       ? `计划任务 AntigravityThemeDaemon 当前处于禁用状态，保活不会触发；请启用该任务或执行 node "${installScriptPath}" install 重新注册`
+      : noTriggers
+      ? `计划任务 AntigravityThemeDaemon 未配置任何触发器，保活不会自动触发；请执行 node "${installScriptPath}" install 重新注册`
       : !hasTimedRepetition
-      ? `5 分钟保活只挂在登录触发器上，安装后到下次登录前不会重复；请执行 node "${installScriptPath}" install 重新注册`
+      ? legacyLogonOnlyRepetition
+        ? `1 分钟保活只挂在登录触发器上，安装后到下次登录前不会重复；请执行 node "${installScriptPath}" install 重新注册`
+        : `计划任务 AntigravityThemeDaemon 缺少启用的定时重复触发器（当前共 ${triggerCount} 个触发器，其中已启用 ${enabledTriggerCount} 个），保活可能不会按分钟自愈；请执行 node "${installScriptPath}" install 重新注册`
       : null;
 
     return {
@@ -1540,6 +2486,10 @@ function inspectWindowsKeepAliveTask(targetDir) {
       lastTaskResult: info.lastTaskResult ?? null,
       hasTimedRepetition,
       legacyLogonOnlyRepetition,
+      noTriggers,
+      triggerCount,
+      ...(info.registered ? {} : { cimFallbackUsed: true }),
+      ...cimExtra,
       warning
     };
   } catch (err) {
@@ -1548,6 +2498,187 @@ function inspectWindowsKeepAliveTask(targetDir) {
       error: String(err?.message || err)
     };
   }
+}
+
+function parseDarwinLaunchctlPrint(exitCode, stdout) {
+  const out = String(stdout || '');
+  if (exitCode !== 0) {
+    return {
+      loaded: false,
+      running: false,
+      pid: null,
+      state: null,
+      jobState: null,
+      lastExitCode: null,
+      needsLwcrUpdate: false,
+      spawnFailed: false
+    };
+  }
+  const pidMatch = out.match(/^\s*pid\s*=\s*(\d+)\b/im);
+  const pid = pidMatch ? parseInt(pidMatch[1], 10) : null;
+  const stateMatch = out.match(/^\s*state\s*=\s*(.+)$/im);
+  const state = stateMatch ? stateMatch[1].trim() : null;
+  const jobStateMatch = out.match(/^\s*job state\s*=\s*(.+)$/im);
+  const jobState = jobStateMatch ? jobStateMatch[1].trim() : null;
+  const exitMatch = out.match(/^\s*last exit code\s*=\s*(\d+)\b/im);
+  const lastExitCode = exitMatch ? parseInt(exitMatch[1], 10) : null;
+  const needsLwcrUpdate = /\bneeds LWCR update\b/i.test(out);
+  const activeJobRunning = Boolean(pid && pid > 0 && jobState && /\brunning\b/i.test(jobState));
+  const spawnFailed = Boolean(
+    (jobState && /spawn failed/i.test(jobState)) ||
+    needsLwcrUpdate ||
+    (!activeJobRunning && lastExitCode === 78)
+  );
+  const running = Boolean(pid && pid > 0 && !spawnFailed);
+  return {
+    loaded: true,
+    running,
+    pid,
+    state,
+    jobState,
+    lastExitCode,
+    needsLwcrUpdate,
+    spawnFailed
+  };
+}
+
+function queryDarwinLaunchAgentState(domainTarget, spawnFn = spawnSync) {
+  try {
+    const r = spawnFn('launchctl', ['print', domainTarget], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    return parseDarwinLaunchctlPrint(r.status, r.stdout);
+  } catch {
+    return parseDarwinLaunchctlPrint(1, '');
+  }
+}
+
+function resolveDarwinLaunchAgentTarget(launchAgentsDir = path.join(os.homedir(), 'Library', 'LaunchAgents')) {
+  const existingCustomFontPlist = path.join(launchAgentsDir, 'com.antigravity.customfont.plist');
+  const themePlist = path.join(launchAgentsDir, 'com.antigravity.theme.plist');
+  const customExists = fs.existsSync(existingCustomFontPlist);
+  const activePlist = customExists ? existingCustomFontPlist : themePlist;
+  const label = path.basename(activePlist, '.plist');
+  const uid = process.getuid ? process.getuid() : 501;
+  return {
+    launchAgentsDir,
+    activePlist,
+    exists: customExists || fs.existsSync(themePlist),
+    label,
+    uid,
+    domainTarget: `gui/${uid}/${label}`
+  };
+}
+
+function sleepDarwinLaunchMs(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {}
+}
+
+/**
+ * Ensure a macOS LaunchAgent is running cleanly. When Homebrew upgrades `node`
+ * behind a stable symlink (e.g. `/opt/homebrew/bin/node`), the plist stays
+ * unchanged while launchd's cached LWCR cdhash turns stale (`78: EX_CONFIG` /
+ * `spawn failed`), which `kickstart -k` alone cannot heal.
+ */
+function ensureDarwinLaunchAgentRunning({
+  uid,
+  label,
+  plistPath,
+  forceRebootstrap = false,
+  queryState = queryDarwinLaunchAgentState,
+  spawnLaunchctl = (args) => spawnSync('launchctl', args, { stdio: 'ignore' }),
+  sleep = sleepDarwinLaunchMs
+}) {
+  const domainTarget = `gui/${uid}/${label}`;
+  const pollUntilSettled = (previousPid = null, maxAttempts = 10) => {
+    let latest = queryState(domainTarget);
+    for (let i = 0; i < maxAttempts; i++) {
+      if (latest.spawnFailed) return latest;
+      if (latest.running && (previousPid == null || latest.pid !== previousPid)) {
+        return latest;
+      }
+      sleep(80);
+      latest = queryState(domainTarget);
+    }
+    return latest;
+  };
+
+  const runRebootstrap = () => {
+    if (queryState(domainTarget).loaded) {
+      spawnLaunchctl(['bootout', domainTarget]);
+      for (let i = 0; i < 20 && queryState(domainTarget).loaded; i++) {
+        sleep(100);
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      if (!queryState(domainTarget).loaded) {
+        const bootRes = spawnLaunchctl(['bootstrap', `gui/${uid}`, plistPath]);
+        if (bootRes && bootRes.status !== 0 && !queryState(domainTarget).loaded) {
+          spawnLaunchctl(['load', '-w', plistPath]);
+        }
+      }
+      if (queryState(domainTarget).loaded) break;
+      sleep(120);
+    }
+    // RunAtLoad=true usually spawns the fresh daemon immediately upon bootstrap;
+    // check briefly before issuing an extra `kickstart -k` so we don't needlessly kill it.
+    const afterBoot = pollUntilSettled(null, 4);
+    if (afterBoot.running) {
+      return afterBoot;
+    }
+    spawnLaunchctl(['kickstart', '-k', domainTarget]);
+    return pollUntilSettled(afterBoot.pid);
+  };
+
+  const initial = queryState(domainTarget);
+  if (forceRebootstrap || !initial.loaded || initial.spawnFailed || !initial.running) {
+    const finalState = runRebootstrap();
+    return { ...finalState, rebootstrapped: true };
+  }
+
+  // Fast path: plist unchanged and service already running; kickstart and verify the new
+  // process spawned cleanly rather than hitting LWCR/EX_CONFIG (78) behind a symlink.
+  spawnLaunchctl(['kickstart', '-k', domainTarget]);
+  const afterKickstart = pollUntilSettled(initial.pid);
+  if (afterKickstart.running) {
+    return { ...afterKickstart, rebootstrapped: false };
+  }
+
+  const finalState = runRebootstrap();
+  return { ...finalState, rebootstrapped: true };
+}
+
+function inspectDarwinLaunchAgent(targetDir) {
+  if (process.platform !== 'darwin') return null;
+  const target = resolveDarwinLaunchAgentTarget();
+  if (!target.exists) {
+    return {
+      registered: false,
+      running: false,
+      label: target.label,
+      plistPath: target.activePlist,
+      warning: null
+    };
+  }
+  const st = queryDarwinLaunchAgentState(target.domainTarget);
+  const installScriptPath = path.join(targetDir || resolveDefaultTargetDir(), 'install.mjs');
+  const warning = st.spawnFailed
+    ? `LaunchAgent ${target.label} 启动失败（lastExitCode=${st.lastExitCode ?? 'unknown'}${st.needsLwcrUpdate ? ', needs LWCR update' : ''}），可能因 Node 升级变更签名哈希所致；请执行 node "${installScriptPath}" install 重新引导服务`
+    : !st.loaded
+    ? `LaunchAgent ${target.label} 尚未加载；请执行 node "${installScriptPath}" install`
+    : !st.running
+    ? `LaunchAgent ${target.label} 已加载但当前未运行（lastExitCode=${st.lastExitCode ?? 'none'}）`
+    : null;
+  return {
+    registered: true,
+    label: target.label,
+    plistPath: target.activePlist,
+    ...st,
+    warning
+  };
 }
 
 function buildFontReport(env) {
@@ -1597,15 +2728,18 @@ function buildFontReport(env) {
     unregisteredWarning,
     missing: missingFonts,
     autoDownloadCommand,
-    downloadUrl: !allRequiredFontsInstalled ? GOOGLE_DRIVE_URL : null,
+    downloadUrl: !allRequiredFontsInstalled ? FEISHU_FONT_MIRROR_URL : null,
     directDownloadUrls: !allRequiredFontsInstalled
       ? {
+          feishuCnMirrorPage: FEISHU_FONT_MIRROR_URL,
+          feishuCnLandingPage: FEISHU_LANDING_URL,
           anthropicSerifRegular: FONT_DOWNLOAD_CATALOG.anthropicSerifRegular.url,
           anthropicSerifBold: FONT_DOWNLOAD_CATALOG.anthropicSerifBold.url,
           anthropicMonoRegular: FONT_DOWNLOAD_CATALOG.anthropicMonoRegular.url,
           sarasaSplitScZip: FONT_DOWNLOAD_CATALOG.sarasaSplitScZip.url,
           sarasaSplitScView: WINDOWS_SARASA_SPLIT_VIEW_URL,
-          sarasaGithubReleases: SARASA_GITHUB_RELEASES_URL
+          sarasaGithubReleases: SARASA_GITHUB_RELEASES_URL,
+          googleDriveFolder: GOOGLE_DRIVE_URL
         }
       : null
   };
@@ -1622,6 +2756,54 @@ function compareSemverTuples(a, b) {
   for (let i = 0; i < 3; i++) {
     if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
   }
+  return 0;
+}
+
+function parseFullSemver(verStr) {
+  const cleaned = String(verStr || '')
+    .trim()
+    .replace(/-(?:en|stable|insiders|disabled)(?:-.*)?$/i, '')
+    .replace(/\+[0-9A-Za-z.-]+$/, '');
+  const m = cleaned.match(/(?:^|v)(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/i);
+  if (!m) return null;
+  return {
+    major: parseInt(m[1], 10),
+    minor: parseInt(m[2], 10),
+    patch: parseInt(m[3], 10),
+    prerelease: m[4] ? m[4].split('.') : []
+  };
+}
+
+function compareFullSemver(aStr, bStr) {
+  const a = parseFullSemver(aStr);
+  const b = parseFullSemver(bStr);
+  if (!a || !b) return 0;
+  if (a.major !== b.major) return a.major > b.major ? 1 : -1;
+  if (a.minor !== b.minor) return a.minor > b.minor ? 1 : -1;
+  if (a.patch !== b.patch) return a.patch > b.patch ? 1 : -1;
+  const preA = a.prerelease;
+  const preB = b.prerelease;
+  if (preA.length === 0 && preB.length === 0) return 0;
+  if (preA.length === 0) return 1; // 正式版严格大于同主次修预发布版 (6.1.1 > 6.1.1-rc.2)
+  if (preB.length === 0) return -1;
+  const len = Math.min(preA.length, preB.length);
+  for (let i = 0; i < len; i++) {
+    const sa = preA[i];
+    const sb = preB[i];
+    if (sa === sb) continue;
+    const numA = /^\d+$/.test(sa);
+    const numB = /^\d+$/.test(sb);
+    if (numA && numB) {
+      const na = parseInt(sa, 10);
+      const nb = parseInt(sb, 10);
+      if (na !== nb) return na > nb ? 1 : -1;
+    } else if (numA !== numB) {
+      return numA ? -1 : 1; // SemVer 2.0: numeric identifiers have lower precedence than non-numeric
+    } else {
+      return sa > sb ? 1 : -1;
+    }
+  }
+  if (preA.length !== preB.length) return preA.length > preB.length ? 1 : -1;
   return 0;
 }
 
@@ -1667,10 +2849,7 @@ function inspectSourceSync(sourceDir, targetDir) {
     if (fs.existsSync(srcInstaller) && fs.existsSync(dstInstaller) && sha256File(srcInstaller) !== sha256File(dstInstaller)) {
       outdatedFiles.push('install.mjs');
     }
-    const verCmp = compareSemverTuples(
-      extractBaseSemverTuple(srcManifest.version),
-      extractBaseSemverTuple(dstManifest.version)
-    );
+    const verCmp = compareFullSemver(srcManifest.version, dstManifest.version);
     const sourceOlder = verCmp < 0;
     return {
       sourceDir,
@@ -1688,6 +2867,86 @@ function inspectSourceSync(sourceDir, targetDir) {
   } catch {
     return null;
   }
+}
+
+function buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarget = false) {
+  let installedDictCount = 0;
+  try {
+    const i18nPath = path.join(targetDir, 'core', 'i18n.json');
+    if (fs.existsSync(i18nPath)) {
+      const parsed = JSON.parse(fs.readFileSync(i18nPath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        installedDictCount = Object.keys(parsed).length;
+      }
+    }
+  } catch {}
+
+  let patchEnabled = true;
+  let i18nModuleEnabled = true;
+  let installedLocale = installedDictCount > 0 ? 'zh-CN' : 'none';
+  try {
+    const cfgPath = path.join(targetDir, 'user', 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (cfg && typeof cfg === 'object') {
+        if (cfg.enabled === false) patchEnabled = false;
+        if (cfg.modules && cfg.modules.i18n === false) i18nModuleEnabled = false;
+        if (typeof cfg.installedLocale === 'string' && cfg.installedLocale.trim()) {
+          installedLocale = cfg.installedLocale.trim();
+        }
+      }
+    }
+  } catch {}
+
+  const isEnglishEdition = installedDictCount === 0 || installedLocale === 'none';
+  const enabledInConfig = Boolean(patchEnabled && i18nModuleEnabled && !isEnglishEdition);
+  const windowReachable = Boolean(live && live.reachable);
+  const st = live && live.state ? live.state : null;
+  const liveDictCount = st && typeof st.dictCount === 'number' ? st.dictCount : 0;
+  const uiLang = st && typeof st.uiLang === 'string' ? st.uiLang : null;
+  const runtimeInjected = Boolean(st && st.version);
+  const observerActive = Boolean(st && st.i18nObserverActive);
+  const loadedInWindow = Boolean(windowReachable && runtimeInjected && liveDictCount > 0);
+
+  let status = 'unknown';
+  let warning = null;
+  let remediation = null;
+  const verifyCmd = `node ${formatCliPathArg(path.join(targetDir, 'install.mjs'))} verify`;
+
+  if (isEnglishEdition) {
+    status = 'english_edition';
+  } else if (!patchEnabled || !i18nModuleEnabled || (runtimeInjected && uiLang === 'en')) {
+    status = 'disabled_by_user';
+  } else if (isCustomSandboxTarget || !windowReachable) {
+    status = 'window_not_running';
+  } else if (!runtimeInjected) {
+    status = 'daemon_not_injected';
+    warning =
+      'i18n dictionary is installed and enabled, but the live Antigravity window has no active theme/i18n runtime injection (check background daemon).';
+    remediation = verifyCmd;
+  } else if (liveDictCount === 0 || !observerActive) {
+    status = 'dict_empty_or_observer_stopped';
+    warning =
+      'Theme runtime is attached, but live i18n dictionary is empty or translation observer is inactive.';
+    remediation = verifyCmd;
+  } else {
+    status = 'active';
+  }
+
+  return {
+    edition: isEnglishEdition ? 'en-lightweight' : 'zh-CN',
+    installed: Boolean(integrity && integrity.ok && installedDictCount > 0),
+    installedDictCount,
+    enabledInConfig,
+    windowReachable,
+    loadedInWindow,
+    observerActive,
+    liveDictCount,
+    uiLang,
+    status,
+    warning,
+    remediation
+  };
 }
 
 async function runDoctor() {
@@ -1715,8 +2974,10 @@ async function runDoctor() {
       ? 'in-place-lnk'
       : 'desktop-entry';
 
+  const keepAliveTask = inspectWindowsKeepAliveTask(targetDir);
+  const launchAgent = inspectDarwinLaunchAgent(targetDir);
   const report = {
-    ok: Boolean(env.nodeBasicOk && integrity.ok && !cdpMissingFlag),
+    ok: Boolean(env.nodeBasicOk && integrity.ok && !cdpMissingFlag && (isCustomSandboxTarget || !launchAgent || !launchAgent.spawnFailed)),
     node: {
       version: env.nodeVer,
       execPath: process.execPath,
@@ -1743,7 +3004,12 @@ async function runDoctor() {
       modifiedFiles: integrity.modified,
       ...(sourceSync && !sourceSync.sameDirectory ? { sourceSync } : {})
     },
-    keepAliveTask: inspectWindowsKeepAliveTask(targetDir),
+    officialPlugins: inspectBundledOfficialPlugins(targetDir),
+    contextUsageIndicator: inspectHostContextUsageIndicatorState(targetDir),
+    i18n: buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarget),
+    keepAliveTask,
+    launchAgent,
+    update: buildDoctorUpdateSection(targetDir, env),
     liveWindow: live
   };
 
@@ -1766,6 +3032,718 @@ function copyDirRecursive(src, dest) {
       fs.copyFileSync(s, d);
     }
   }
+}
+
+function isFsLockError(err) {
+  const code = err && err.code;
+  return code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' || code === 'ENOTEMPTY';
+}
+
+function syncDirInPlace(src, dest) {
+  try {
+    const dstStat = fs.lstatSync(dest);
+    if (dstStat.isSymbolicLink() || !dstStat.isDirectory()) {
+      fs.unlinkSync(dest);
+    }
+  } catch {}
+  fs.mkdirSync(dest, { recursive: true });
+
+  const srcEntries = fs.readdirSync(src);
+  const srcNames = new Set(srcEntries);
+
+  // 1. Overwrite files in place (NTFS-safe even when an active Sidecar holds a directory CWD lock)
+  for (const item of srcEntries) {
+    const s = path.join(src, item);
+    const d = path.join(dest, item);
+    const st = fs.statSync(s);
+    if (st.isDirectory()) {
+      syncDirInPlace(s, d);
+    } else {
+      let copied = false;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          fs.copyFileSync(s, d);
+          copied = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!isFsLockError(err) || attempt === 3) break;
+          sleepSync(60 * (attempt + 1));
+        }
+      }
+      if (!copied && lastErr) throw lastErr;
+    }
+  }
+
+  // 2. Prune stale entries absent from src (gracefully skip locked dirs on Windows NTFS)
+  for (const existing of fs.readdirSync(dest)) {
+    if (srcNames.has(existing)) continue;
+    const stalePath = path.join(dest, existing);
+    try {
+      fs.rmSync(stalePath, { recursive: true, force: true });
+    } catch (err) {
+      if (!isFsLockError(err)) throw err;
+    }
+  }
+}
+
+function removeDirSafe(dirPath) {
+  if (!fs.existsSync(dirPath)) return { removed: false, fullyRemoved: true, lockedPaths: [] };
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true });
+    return { removed: true, fullyRemoved: true, lockedPaths: [] };
+  } catch (err) {
+    if (!isFsLockError(err)) throw err;
+  }
+
+  // Fallback for Windows NTFS CWD locks (e.g., running Antigravity Sidecar holding sidecars/token_analytics):
+  // Delete plugin.json, sidecar.json and all unlocked files bottom-up so host stops loading the plugin immediately,
+  // while tolerating locked empty shell directories instead of aborting install/uninstall with EBUSY.
+  const lockedPaths = [];
+  const walkRemove = (cur) => {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(cur);
+    } catch (err) {
+      if (isFsLockError(err)) {
+        lockedPaths.push(cur);
+        return;
+      }
+      throw err;
+    }
+    for (const name of entries) {
+      const child = path.join(cur, name);
+      let st;
+      try {
+        st = fs.lstatSync(child);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory() && !st.isSymbolicLink()) {
+        walkRemove(child);
+      } else {
+        try {
+          fs.unlinkSync(child);
+        } catch (err) {
+          if (isFsLockError(err)) lockedPaths.push(child);
+          else throw err;
+        }
+      }
+    }
+    try {
+      fs.rmdirSync(cur);
+    } catch (err) {
+      if (isFsLockError(err)) lockedPaths.push(cur);
+      else if (err.code !== 'ENOENT') throw err;
+    }
+  };
+  walkRemove(dirPath);
+  return { removed: true, fullyRemoved: lockedPaths.length === 0, lockedPaths };
+}
+
+function resolveHostPluginsDir() {
+  return path.join(os.homedir(), '.gemini', 'config', 'plugins');
+}
+
+function resolveHostConfigJsonPath() {
+  return path.join(os.homedir(), '.gemini', 'config', 'config.json');
+}
+
+function resolveRealPathSafe(filePath) {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return filePath;
+  }
+}
+
+function hostConfigMarkerPath(targetDir) {
+  return targetDir ? path.join(targetDir, '.cache', 'host-config-changes.json') : null;
+}
+
+function inspectHostContextUsageIndicatorState(targetDir = null) {
+  const hostCfgPath = resolveHostConfigJsonPath();
+  const markerFile = hostConfigMarkerPath(targetDir);
+  let enabledByPatch = false;
+  if (markerFile && fs.existsSync(markerFile)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+      enabledByPatch = Boolean(m?.contextUsageIndicatorEnabledByPatch);
+    } catch {}
+  }
+  if (!fs.existsSync(hostCfgPath)) {
+    return { path: hostCfgPath, exists: false, value: null, enabledByPatch };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(hostCfgPath, 'utf8').replace(/^\uFEFF/, ''));
+    const val = parsed?.userSettings?.contextUsageIndicatorEnabled;
+    return {
+      path: hostCfgPath,
+      exists: true,
+      value: typeof val === 'boolean' ? val : null,
+      enabledByPatch
+    };
+  } catch {
+    return { path: hostCfgPath, exists: true, value: 'invalid-json', enabledByPatch };
+  }
+}
+
+/**
+ * Antigravity 2.38.0+ defaults `userSettings.contextUsageIndicatorEnabled` to off
+ * when unset (`undefined`). For users who have NOT explicitly disabled it (`false`),
+ * enable the native bottom-right context & quota ring once by default so the official
+ * indicator works out of the box without any custom polling.
+ */
+function ensureHostContextUsageIndicatorDefault({ deployToHostConfig = true, enabled = true, configPath = null, targetDir = null } = {}) {
+  if (!deployToHostConfig) {
+    return { action: 'skipped-sandbox', path: null };
+  }
+  if (enabled === false) {
+    return { action: 'skipped-disabled-by-config', path: null };
+  }
+  const rawHostCfgPath = configPath || resolveHostConfigJsonPath();
+  if (!fs.existsSync(rawHostCfgPath)) {
+    return { action: 'skipped-missing-host-config', path: rawHostCfgPath };
+  }
+  // Resolve symlinks so atomic rename updates the real file instead of replacing a dotfiles symlink
+  const hostCfgPath = resolveRealPathSafe(rawHostCfgPath);
+  let raw;
+  let origMode = null;
+  try {
+    origMode = fs.statSync(hostCfgPath).mode & 0o777;
+    raw = fs.readFileSync(hostCfgPath, 'utf8');
+  } catch (err) {
+    return { action: 'error-read', path: hostCfgPath, error: String(err?.message || err) };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch {
+    return { action: 'skipped-invalid-json', path: hostCfgPath };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { action: 'skipped-invalid-json', path: hostCfgPath };
+  }
+  const currentVal = parsed.userSettings?.contextUsageIndicatorEnabled;
+  if (currentVal === true) {
+    return { action: 'already-enabled', path: hostCfgPath };
+  }
+  if (currentVal === false) {
+    // Strictly respect explicit user opt-out
+    return { action: 'preserved-user-disabled', path: hostCfgPath };
+  }
+  if (!parsed.userSettings || typeof parsed.userSettings !== 'object' || Array.isArray(parsed.userSettings)) {
+    parsed.userSettings = {};
+  }
+  parsed.userSettings.contextUsageIndicatorEnabled = true;
+  const tmpPath = `${hostCfgPath}.tmp-ag-${process.pid}-${Date.now()}`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(parsed, null, 2) + '\n', {
+      encoding: 'utf8',
+      ...(origMode ? { mode: origMode } : {})
+    });
+    atomicRenameWithWinRetrySync(tmpPath, hostCfgPath);
+    if (origMode && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(hostCfgPath, origMode);
+      } catch {}
+    }
+    const markerFile = hostConfigMarkerPath(targetDir);
+    if (markerFile) {
+      try {
+        fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+        fs.writeFileSync(
+          markerFile,
+          JSON.stringify(
+            {
+              contextUsageIndicatorEnabledByPatch: true,
+              hostConfigPath: hostCfgPath,
+              appliedAt: new Date().toISOString()
+            },
+            null,
+            2
+          ) + '\n',
+          'utf8'
+        );
+      } catch {}
+    }
+    return { action: 'enabled-default', path: hostCfgPath };
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    return { action: 'error-write', path: hostCfgPath, error: String(err?.message || err) };
+  }
+}
+
+function rollbackHostContextUsageIndicatorDefault(targetDir, { configPath = null } = {}) {
+  const markerFile = hostConfigMarkerPath(targetDir);
+  if (!markerFile || !fs.existsSync(markerFile)) {
+    return { action: 'skipped-no-marker' };
+  }
+  let marker;
+  try {
+    marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+  } catch {
+    return { action: 'skipped-invalid-marker' };
+  }
+  if (!marker?.contextUsageIndicatorEnabledByPatch) {
+    return { action: 'skipped-not-owned' };
+  }
+  const rawHostCfgPath = configPath || marker.hostConfigPath || resolveHostConfigJsonPath();
+  if (!fs.existsSync(rawHostCfgPath)) {
+    return { action: 'skipped-missing-host-config' };
+  }
+  const hostCfgPath = resolveRealPathSafe(rawHostCfgPath);
+  try {
+    const origMode = fs.statSync(hostCfgPath).mode & 0o777;
+    const raw = fs.readFileSync(hostCfgPath, 'utf8');
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { action: 'skipped-invalid-json' };
+    }
+    // Only roll back if the key is still `true` (never touch explicit user `false`)
+    if (parsed.userSettings?.contextUsageIndicatorEnabled !== true) {
+      return { action: 'skipped-user-changed' };
+    }
+    delete parsed.userSettings.contextUsageIndicatorEnabled;
+    const tmpPath = `${hostCfgPath}.tmp-ag-rb-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(parsed, null, 2) + '\n', {
+      encoding: 'utf8',
+      ...(origMode ? { mode: origMode } : {})
+    });
+    atomicRenameWithWinRetrySync(tmpPath, hostCfgPath);
+    if (origMode && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(hostCfgPath, origMode);
+      } catch {}
+    }
+    return { action: 'rolled-back-default', path: hostCfgPath };
+  } catch (err) {
+    return { action: 'error-rollback', error: String(err?.message || err) };
+  }
+}
+
+function readPluginJsonSafe(pluginDir) {
+  try {
+    const p = path.join(pluginDir, 'plugin.json');
+    if (!fs.existsSync(p)) return null;
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function isWin32SqliteCapableNodeVersion(verStr) {
+  const m = String(verStr || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > 22 || (major === 22 && minor >= 13);
+}
+
+function resolveWin32TokenSidecarNodeCommand({
+  platform = process.platform,
+  envPath = process.env.PATH || process.env.Path || '',
+  execPath = process.execPath,
+  nodeVersion = process.versions?.node || '',
+  existsSync = fs.existsSync,
+  probeVersion = null
+} = {}) {
+  if (platform !== 'win32') return null;
+
+  const normWinPath = (p) => String(p || '').trim().replace(/^"+|"+$/g, '').replace(/\//g, '\\').toLowerCase();
+  const execNorm = normWinPath(execPath);
+  const execIsExe = /\.exe$/i.test(execNorm) && Boolean(execPath) && existsSync(execPath);
+  const execSqliteOk = execIsExe && isWin32SqliteCapableNodeVersion(nodeVersion);
+
+  let firstPathNodeExe = null;
+  const dirs = String(envPath || '')
+    .split(';')
+    .map((d) => d.trim().replace(/^"+|"+$/g, ''))
+    .filter(Boolean);
+  for (const dir of dirs) {
+    const candidate = path.win32.join(dir, 'node.exe');
+    let found = false;
+    try {
+      found = existsSync(candidate);
+    } catch {
+      found = false;
+    }
+    if (!found) continue;
+    if (!firstPathNodeExe) firstPathNodeExe = candidate;
+    let ver = '';
+    if (normWinPath(candidate) === execNorm) {
+      ver = String(nodeVersion || '');
+    } else if (typeof probeVersion === 'function') {
+      try {
+        ver = String(probeVersion(candidate) || '').trim();
+      } catch {
+        ver = '';
+      }
+    } else {
+      try {
+        ver = String(
+          execFileSync(candidate, ['-v'], { encoding: 'utf8', timeout: 2500, windowsHide: true }) || ''
+        ).trim();
+      } catch {
+        ver = '';
+      }
+    }
+    if (isWin32SqliteCapableNodeVersion(ver)) {
+      return { command: 'node.exe', strategy: 'path-node-exe', resolvedPath: candidate, version: ver.replace(/^v/i, '') };
+    }
+    // First node.exe on PATH determines what bare "node.exe" spawns — stop scanning PATH if it's too old.
+    break;
+  }
+
+  if (execSqliteOk) {
+    return { command: execPath, strategy: 'exec-path-fallback', resolvedPath: execPath, version: String(nodeVersion || '') };
+  }
+  if (firstPathNodeExe) {
+    return { command: 'node.exe', strategy: 'path-node-exe-compat', resolvedPath: firstPathNodeExe, version: null };
+  }
+  if (execIsExe) {
+    return { command: execPath, strategy: 'exec-path-compat', resolvedPath: execPath, version: String(nodeVersion || '') };
+  }
+  return null;
+}
+
+function patchWin32TokenSidecarCommand(pluginDestDir, opts = {}) {
+  const platform = opts.platform ?? process.platform;
+  if (platform !== 'win32') return null;
+  const sidecarJsonPath = path.join(pluginDestDir, 'sidecars', 'token_analytics', 'sidecar.json');
+  if (!fs.existsSync(sidecarJsonPath)) return null;
+  const resolved = resolveWin32TokenSidecarNodeCommand(opts);
+  if (!resolved || !resolved.command) return null;
+  try {
+    const raw = fs.readFileSync(sidecarJsonPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.command === resolved.command) {
+      return { patched: false, alreadyMatched: true, ...resolved };
+    }
+    parsed.command = resolved.command;
+    const tmpPath = `${sidecarJsonPath}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
+    atomicRenameWithWinRetrySync(tmpPath, sidecarJsonPath);
+    return { patched: true, ...resolved };
+  } catch (err) {
+    return { patched: false, error: String(err?.message || err) };
+  }
+}
+
+function syncBundledOfficialPlugins(
+  srcBaseDir,
+  targetInstallDir,
+  { deployToHostConfig = true, enableTokenSidecar = true } = {}
+) {
+  const srcPluginsRoot = path.join(srcBaseDir, 'plugins');
+  const targetPluginsRoot = path.join(targetInstallDir, 'plugins');
+  const hostPluginsRoot = resolveHostPluginsDir();
+  const deployed = [];
+  const removed = [];
+  const warnings = [];
+
+  if (!isSameTargetPath(srcBaseDir, targetInstallDir) && fs.existsSync(srcPluginsRoot)) {
+    fs.mkdirSync(targetPluginsRoot, { recursive: true });
+    for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+      const s = path.join(srcPluginsRoot, pluginName);
+      const d = path.join(targetPluginsRoot, pluginName);
+      if (fs.existsSync(s)) {
+        syncDirInPlace(s, d);
+      }
+    }
+  }
+
+  const effectiveSourceRoot = fs.existsSync(targetPluginsRoot) ? targetPluginsRoot : srcPluginsRoot;
+  if (deployToHostConfig && fs.existsSync(effectiveSourceRoot)) {
+    fs.mkdirSync(hostPluginsRoot, { recursive: true });
+    for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+      const s = path.join(effectiveSourceRoot, pluginName);
+      const hostDest = path.join(hostPluginsRoot, pluginName);
+      if (pluginName === 'chuanban-token-analytics' && enableTokenSidecar === false) {
+        const existingMeta = readPluginJsonSafe(hostDest);
+        if (fs.existsSync(hostDest) && (!existingMeta || existingMeta.name === pluginName)) {
+          const rmRes = removeDirSafe(hostDest);
+          removed.push(pluginName);
+          if (!rmRes.fullyRemoved && rmRes.lockedPaths.length > 0) {
+            warnings.push(
+              `Plugin "${pluginName}" deactivated (plugin.json removed), but locked empty directory remained while Sidecar is active: ${rmRes.lockedPaths[0]}`
+            );
+          }
+        }
+        continue;
+      }
+      if (!fs.existsSync(s)) continue;
+      syncDirInPlace(s, hostDest);
+      const win32SidecarPatch =
+        pluginName === 'chuanban-token-analytics' ? patchWin32TokenSidecarCommand(hostDest) : null;
+      const meta = readPluginJsonSafe(hostDest);
+      deployed.push({
+        name: pluginName,
+        version: meta?.version || null,
+        path: hostDest,
+        ...(win32SidecarPatch?.command ? { sidecarCommand: win32SidecarPatch.command, sidecarStrategy: win32SidecarPatch.strategy } : {})
+      });
+    }
+  }
+
+  return {
+    deployedToHostConfig: deployToHostConfig,
+    hostPluginsDir: deployToHostConfig ? hostPluginsRoot : null,
+    deployed,
+    removed,
+    ...(warnings.length > 0 ? { warnings } : {})
+  };
+}
+
+function removeBundledOfficialPlugins() {
+  const hostPluginsRoot = resolveHostPluginsDir();
+  const removed = [];
+  for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+    const hostDest = path.join(hostPluginsRoot, pluginName);
+    try {
+      const st = fs.lstatSync(hostDest);
+      if (st.isSymbolicLink()) {
+        fs.unlinkSync(hostDest);
+        removed.push(pluginName);
+      } else if (st.isDirectory()) {
+        const meta = readPluginJsonSafe(hostDest);
+        if (!meta || meta.name === pluginName) {
+          removeDirSafe(hostDest);
+          removed.push(pluginName);
+        }
+      }
+    } catch {}
+  }
+  return removed;
+}
+
+function decodeLogBufferWithWinGbkFallback(buf, slicedFromMidFile = false) {
+  if (!buf || buf.length === 0) return '';
+  let utf8Fatal = null;
+  let gbkDecoder = null;
+  try {
+    utf8Fatal = new TextDecoder('utf-8', { fatal: true });
+  } catch {}
+  const decodeLine = (lineBuf, isFirstLine) => {
+    let view = lineBuf;
+    if (isFirstLine && slicedFromMidFile) {
+      let skip = 0;
+      while (skip < view.length && (view[skip] & 0xc0) === 0x80) skip += 1;
+      if (skip > 0) view = view.subarray(skip);
+    }
+    if (utf8Fatal) {
+      try {
+        return utf8Fatal.decode(view);
+      } catch {}
+    } else {
+      const s = view.toString('utf8');
+      if (!s.includes('\uFFFD')) return s;
+    }
+    try {
+      if (!gbkDecoder) gbkDecoder = new TextDecoder('gb18030', { fatal: false });
+      return gbkDecoder.decode(view);
+    } catch {
+      return view.toString('utf8');
+    }
+  };
+
+  const parts = [];
+  let start = 0;
+  let lineIdx = 0;
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] === 0x0a) {
+      parts.push(decodeLine(buf.subarray(start, i), lineIdx === 0));
+      start = i + 1;
+      lineIdx += 1;
+    }
+  }
+  parts.push(decodeLine(buf.subarray(start), lineIdx === 0));
+  return parts.join('\n');
+}
+
+function readFileTailUtf8(filePath, maxBytes = 8192) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size <= 0) return '';
+    const size = Math.min(stat.size, maxBytes);
+    const offset = Math.max(0, stat.size - size);
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(size);
+      fs.readSync(fd, buf, 0, size, offset);
+      return decodeLogBufferWithWinGbkFallback(buf, offset > 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function resolveTokenAnalyticsEntryPath(targetInstallDir = null) {
+  const candidates = [
+    path.join(resolveHostPluginsDir(), 'chuanban-token-analytics', 'sidecars', 'token_analytics', 'main.mjs'),
+    targetInstallDir
+      ? path.join(targetInstallDir, 'plugins', 'chuanban-token-analytics', 'sidecars', 'token_analytics', 'main.mjs')
+      : null,
+    path.join(__dirname, 'plugins', 'chuanban-token-analytics', 'sidecars', 'token_analytics', 'main.mjs')
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return candidates[0];
+}
+
+function inspectTokenAnalyticsSidecarHealth(targetInstallDir) {
+  const homeDir = os.homedir();
+  const nonAsciiHomeDir = /[^\x00-\x7F]/.test(homeDir);
+  const logPath = path.join(
+    homeDir,
+    '.gemini',
+    'antigravity',
+    'sidecar_data',
+    'chuanban-token-analytics',
+    'token_analytics',
+    'logs',
+    'sidecar.log'
+  );
+  const entryPath = resolveTokenAnalyticsEntryPath(targetInstallDir);
+  const cliPath = targetInstallDir ? path.join(targetInstallDir, 'install.mjs') : path.join(__dirname, 'install.mjs');
+  const workaroundCommand = `node ${formatCliPathArg(cliPath)} token-analytics`;
+  const standaloneCommand = `node ${formatCliPathArg(entryPath)} --standalone --port 0 --open`;
+
+  const tail = readFileTailUtf8(logPath, 8192);
+  if (tail === null) {
+    return {
+      logPath,
+      logExists: false,
+      lastSessionListening: null,
+      nonAsciiHomeDir,
+      knownHostBug: null,
+      isPatchFailure: false,
+      ...(process.platform === 'win32' && nonAsciiHomeDir
+        ? {
+            advisory:
+              'Windows non-ASCII user directory detected. If Antigravity 2.38.0 fails to start Sidecar (exit status 1 / TRON_RUN_AS_NODE), this is an upstream host bug; run workaroundCommand to open Token Analytics in your browser.'
+          }
+        : {}),
+      workaroundCommand,
+      standaloneCommand
+    };
+  }
+
+  const sessions = tail.split(/(?=^=== sidecar "chuanban-token-analytics\/token_analytics" started at )/m).filter(Boolean);
+  const lastBlock = (sessions[sessions.length - 1] || tail).trim();
+  const lastSessionListening = /\[sidecar\]\s+listening on\s+127\.0\.0\.1:\d+/i.test(lastBlock);
+  const cmdTruncMatch =
+    !lastSessionListening &&
+    /(?:['"]?[A-Z_]*RUN_AS_NODE['"]?|['"]?_?AS_NODE['"]?|is not recognized as an internal or external command|不是内部或外部命令|filename, directory name, or volume label syntax is incorrect|文件名、目录名或卷标语法不正确)/i.exec(
+      lastBlock
+    );
+
+  if (cmdTruncMatch) {
+    const matchedLines = lastBlock
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('=== sidecar '))
+      .slice(0, 4);
+    return {
+      logPath,
+      logExists: true,
+      lastSessionListening: false,
+      nonAsciiHomeDir,
+      knownHostBug: 'win32_sidecar_non_ascii_cmd_truncation',
+      isPatchFailure: false,
+      severity: 'host_regression',
+      summary:
+        'Antigravity Windows host Sidecar launcher failed before plugin execution (cmd.exe env/command truncation such as TRON_RUN_AS_NODE, commonly triggered by non-ASCII Windows user directories on Antigravity 2.38.0 and affecting built-in Sidecars like swarm_board too). This is NOT a theme patch installation failure.',
+      matchedSnippet: matchedLines.join(' | ').slice(0, 260),
+      workaroundCommand,
+      standaloneCommand
+    };
+  }
+
+  return {
+    logPath,
+    logExists: true,
+    lastSessionListening,
+    nonAsciiHomeDir,
+    knownHostBug: null,
+    isPatchFailure: false,
+    workaroundCommand,
+    standaloneCommand
+  };
+}
+
+function inspectBundledOfficialPlugins(targetInstallDir) {
+  const hostPluginsRoot = resolveHostPluginsDir();
+  const items = {};
+  for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+    const bundledMeta = readPluginJsonSafe(path.join(targetInstallDir, 'plugins', pluginName));
+    const hostDir = path.join(hostPluginsRoot, pluginName);
+    const hostMeta = readPluginJsonSafe(hostDir);
+    items[pluginName] = {
+      bundledPresent: Boolean(bundledMeta),
+      bundledVersion: bundledMeta?.version || null,
+      hostInstalled: Boolean(hostMeta),
+      hostVersion: hostMeta?.version || null,
+      hostPath: hostMeta ? hostDir : null
+    };
+  }
+  return {
+    hostPluginsDir: hostPluginsRoot,
+    plugins: items,
+    sidecarDiagnostics: inspectTokenAnalyticsSidecarHealth(targetInstallDir)
+  };
+}
+
+async function runTokenAnalyticsStandalone() {
+  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const entryPath = resolveTokenAnalyticsEntryPath(targetDir);
+  if (!fs.existsSync(entryPath)) {
+    console.error(`[ERROR] Token Analytics Sidecar entry not found: ${entryPath}`);
+    console.error('Run `node install.mjs install` first to deploy official plugins.');
+    process.exit(1);
+  }
+  const portRaw = getArg('--port', '0');
+  const portNum = Number(portRaw);
+  const port = Number.isFinite(portNum) && portNum >= 0 && portNum <= 65535 ? Math.floor(portNum) : 0;
+  const openBrowser = !hasFlag('--no-open');
+  const args = ['--disable-warning=ExperimentalWarning', entryPath, '--standalone', '--port', String(port)];
+  if (openBrowser) args.push('--open');
+
+  console.log(`[Token Analytics Standalone] Starting local browser fallback (Ctrl+C to stop)...`);
+  const child = spawn(process.execPath, args, {
+    stdio: 'inherit',
+    windowsHide: false
+  });
+  const forwardSignal = (sig) => {
+    try {
+      if (!child.killed) child.kill(sig);
+    } catch {}
+  };
+  process.on('SIGINT', forwardSignal);
+  process.on('SIGTERM', forwardSignal);
+  await new Promise((resolve) => {
+    child.on('exit', (code) => {
+      process.off('SIGINT', forwardSignal);
+      process.off('SIGTERM', forwardSignal);
+      process.exitCode = code ?? 0;
+      resolve();
+    });
+    child.on('error', (err) => {
+      process.off('SIGINT', forwardSignal);
+      process.off('SIGTERM', forwardSignal);
+      console.error('[ERROR] Failed to launch Token Analytics standalone server:', err?.message || err);
+      process.exitCode = 1;
+      resolve();
+    });
+  });
 }
 
 function sleepSync(ms) {
@@ -2000,12 +3978,10 @@ function registerSystemService(targetDir, wrapperDaemon) {
   const home = os.homedir();
   const serviceNodeExec = resolveStableNodeExecPath();
   if (process.platform === 'darwin') {
-    const launchAgentsDir = path.join(home, 'Library', 'LaunchAgents');
-    fs.mkdirSync(launchAgentsDir, { recursive: true });
-    const existingCustomFontPlist = path.join(launchAgentsDir, 'com.antigravity.customfont.plist');
-    const themePlist = path.join(launchAgentsDir, 'com.antigravity.theme.plist');
-    const activePlist = fs.existsSync(existingCustomFontPlist) ? existingCustomFontPlist : themePlist;
-    const label = path.basename(activePlist, '.plist');
+    const target = resolveDarwinLaunchAgentTarget();
+    fs.mkdirSync(target.launchAgentsDir, { recursive: true });
+    const activePlist = target.activePlist;
+    const label = target.label;
 
     const plistContent = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -2028,6 +4004,8 @@ function registerSystemService(targetDir, wrapperDaemon) {
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>AbandonProcessGroup</key>
+    <true/>
     <key>StandardOutPath</key>
     <string>/tmp/antigravity-font-daemon.log</string>
     <key>StandardErrorPath</key>
@@ -2041,54 +4019,29 @@ function registerSystemService(targetDir, wrapperDaemon) {
       fs.writeFileSync(activePlist, plistContent, 'utf8');
     }
 
-    const uid = process.getuid ? process.getuid() : 501;
-    const domainTarget = `gui/${uid}/${label}`;
-    const sleepSync = (ms) => {
-      try {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-      } catch {}
-    };
-    const queryServiceState = () => {
-      const r = spawnSync('launchctl', ['print', domainTarget], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-      const out = String(r.stdout || '');
-      return { loaded: r.status === 0, running: r.status === 0 && /\bpid\s*=\s*\d+/i.test(out) };
-    };
-
-    let runningNow = false;
+    let finalState = { running: false, pid: null, spawnFailed: false, lastExitCode: null, needsLwcrUpdate: false, rebootstrapped: false };
     try {
-      const initial = queryServiceState();
-      if (initial.loaded && !plistChanged) {
-        spawnSync('launchctl', ['kickstart', '-k', domainTarget], { stdio: 'ignore' });
-      } else {
-        if (initial.loaded) {
-          spawnSync('launchctl', ['bootout', domainTarget], { stdio: 'ignore' });
-          for (let i = 0; i < 20 && queryServiceState().loaded; i++) {
-            sleepSync(100);
-          }
-        }
-        for (let i = 0; i < 6; i++) {
-          if (!queryServiceState().loaded) {
-            const bootRes = spawnSync('launchctl', ['bootstrap', `gui/${uid}`, activePlist], { stdio: 'ignore' });
-            if (bootRes.status !== 0 && !queryServiceState().loaded) {
-              spawnSync('launchctl', ['load', '-w', activePlist], { stdio: 'ignore' });
-            }
-          }
-          if (queryServiceState().loaded) break;
-          sleepSync(120);
-        }
-        spawnSync('launchctl', ['kickstart', '-k', domainTarget], { stdio: 'ignore' });
-      }
-      for (let i = 0; i < 5; i++) {
-        const st = queryServiceState();
-        if (st.running) {
-          runningNow = true;
-          break;
-        }
-        sleepSync(60);
-      }
-      if (!runningNow) runningNow = queryServiceState().loaded;
+      finalState = ensureDarwinLaunchAgentRunning({
+        uid: target.uid,
+        label,
+        plistPath: activePlist,
+        forceRebootstrap: plistChanged
+      });
     } catch {}
-    return { platform: 'darwin', serviceFile: activePlist, label, nodeExec: serviceNodeExec, runningNow };
+    const runningNow = Boolean(finalState.running);
+    const serviceWarning = !runningNow
+      ? `LaunchAgent ${label} failed to stay running after registration (${finalState.spawnFailed ? `spawnFailed, lastExitCode=${finalState.lastExitCode ?? 'unknown'}${finalState.needsLwcrUpdate ? ', needs LWCR update' : ''}` : `loaded=${Boolean(finalState.loaded)}, lastExitCode=${finalState.lastExitCode ?? 'none'}`}).`
+      : null;
+    return {
+      platform: 'darwin',
+      serviceFile: activePlist,
+      label,
+      nodeExec: serviceNodeExec,
+      runningNow,
+      ...(finalState.pid ? { pid: finalState.pid } : {}),
+      ...(finalState.rebootstrapped ? { rebootstrapped: true } : {}),
+      ...(serviceWarning ? { serviceWarning, spawnFailed: Boolean(finalState.spawnFailed), lastExitCode: finalState.lastExitCode ?? null } : {})
+    };
   }
 
   if (process.platform === 'linux') {
@@ -2103,13 +4056,16 @@ After=default.target
 ExecStart="${serviceNodeExec}" --disable-warning=ExperimentalWarning "${wrapperDaemon}"
 Restart=always
 RestartSec=3
+KillMode=process
 
 [Install]
 WantedBy=default.target
 `;
     fs.writeFileSync(serviceFile, unitContent, 'utf8');
     try {
-      execSync('systemctl --user daemon-reload && systemctl --user enable --now antigravity-theme.service 2>/dev/null || true');
+      execSync(
+        'systemctl --user daemon-reload && (systemctl --user enable antigravity-theme.service 2>/dev/null || true) && systemctl --user restart antigravity-theme.service 2>/dev/null || true'
+      );
     } catch {}
     return { platform: 'linux', serviceFile, runningNow: true };
   }
@@ -2120,7 +4076,7 @@ WantedBy=default.target
     const startupDir = path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
     const vbsFile = path.join(startupDir, 'AntigravityThemeDaemon.vbs');
     const localVbsFile = path.join(targetDir, 'AntigravityThemeDaemon.vbs');
-    // 传入 --keep-alive：PT5M 周期保活探测到健康守护仍在运行时直接静默退出（不强杀清缓存），仅在进程意外退出/被误杀后自动复活
+    // 传入 --keep-alive：PT1M 周期保活探测到健康守护仍在运行时直接静默退出（不强杀清缓存），仅在进程意外退出/被误杀后 60 秒内自动复活
     const cmd = `""${process.execPath}"" --disable-warning=ExperimentalWarning ""${wrapperDaemon}"" --keep-alive`;
     const vbsContent = `\uFEFFSet WshShell = CreateObject("WScript.Shell")\r\nWshShell.Run "${cmd}", 0, False\r\n`;
     try {
@@ -2160,8 +4116,8 @@ WantedBy=default.target
     const principalId = userSid || userAuthor;
     const sddl = `D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;IU)${userSid ? `(A;;FA;;;${userSid})` : ''}S:(ML;;NW;;;ME)`;
     // LogonTrigger 上的 Repetition 要等登录事件发生后才开始，install/升级在登录之后执行，所以下次登录前不会重复；
-    // 改由 TimeTrigger 承载每 5 分钟的重复，不写 Duration 即无限期；
-    // 首次周期触发在 StartBoundary+5min，install 末尾的 /Run 会立即补跑一次。
+    // 改由 TimeTrigger 承载每 1 分钟（PT1M）的轻量重复，不写 Duration 即无限期（守护在线时 --keep-alive 25ms 即刻零开销退出，意外被杀后 <=60s 自动复活）；
+    // 首次周期触发在 StartBoundary+1min，install 末尾的 /Run 会立即补跑一次。
     const pad2 = (n) => String(n).padStart(2, '0');
     const nowLocal = new Date();
     const startBoundary = `${nowLocal.getFullYear()}-${pad2(nowLocal.getMonth() + 1)}-${pad2(nowLocal.getDate())}T${pad2(nowLocal.getHours())}:${pad2(nowLocal.getMinutes())}:00`;
@@ -2196,7 +4152,7 @@ WantedBy=default.target
       '    </LogonTrigger>',
       '    <TimeTrigger>',
       '      <Repetition>',
-      '        <Interval>PT5M</Interval>',
+      '        <Interval>PT1M</Interval>',
       '        <StopAtDurationEnd>false</StopAtDurationEnd>',
       '      </Repetition>',
       `      <StartBoundary>${startBoundary}</StartBoundary>`,
@@ -2255,7 +4211,7 @@ WantedBy=default.target
             const installScriptPath = path.join(targetDir, 'install.mjs');
             const reason = !triggerCheck.taskEnabled
               ? '现有任务当前处于禁用状态（<Settings><Enabled>false</Enabled>）'
-              : '现有任务缺少定时重复触发器（安装后至下次登录前 5 分钟保活不会生效）';
+              : '现有任务缺少定时重复触发器（安装后至下次登录前 1 分钟保活不会生效）';
             taskUpdateWarning = `未能覆盖更新计划任务 AntigravityThemeDaemon（可能因旧任务由管理员权限创建），且${reason}。请以管理员身份运行 node "${installScriptPath}" install，或先管理员执行 schtasks /Delete /TN AntigravityThemeDaemon /F 后重装。`;
           }
         }
@@ -2389,19 +4345,20 @@ async function runInstall() {
     'native',
     'morandi',
     'absolutely',
+    'meadow',
     'high-contrast',
     'claude-desktop-purewhite',
     'vintage-deep'
   ]);
-  const VALID_DARK_PRESETS = new Set(['onyx', 'claude-warm']);
+  const VALID_DARK_PRESETS = new Set(['onyx', 'claude-warm', 'forest-night']);
   if (preset && !VALID_LIGHT_PRESETS.has(preset)) {
     console.error(
-      `[ERROR] Invalid --preset "${preset}". Expected one of: native, morandi, absolutely, claude-desktop-purewhite, vintage-deep.`
+      `[ERROR] Invalid --preset "${preset}". Expected one of: native, morandi, absolutely, meadow, claude-desktop-purewhite, vintage-deep.`
     );
     process.exit(1);
   }
   if (darkPreset && !VALID_DARK_PRESETS.has(darkPreset)) {
-    console.error(`[ERROR] Invalid --dark-preset "${darkPreset}". Expected one of: onyx, claude-warm.`);
+    console.error(`[ERROR] Invalid --dark-preset "${darkPreset}". Expected one of: onyx, claude-warm, forest-night.`);
     process.exit(1);
   }
 
@@ -2473,6 +4430,9 @@ async function runInstall() {
     }
   }
 
+  // 安全迁移清理 v6.3.2 内置配额卡之前在 user/custom.{js,css} 中遗留的本补丁试验块（仅匹配精确标记，先备份再剥离，100% 保留用户自写代码与其他外部脚本）
+  const legacyQuotaUserCleanup = migrateLegacyChuanbanQuotaUserBlocks(targetUser, backupsDir);
+
   // 更新 user/config.json（仅在显式传入 CLI 参数或首次初始化时更新对应字段，保留用户自定义；兼容 Windows 记事本 UTF-8 BOM）
   const userConfigPath = path.join(targetUser, 'config.json');
   let currentCfg = {};
@@ -2506,13 +4466,22 @@ async function runInstall() {
   } else if (!currentCfg.darkPreset) {
     currentCfg.darkPreset = 'onyx';
   }
+  currentCfg.installedLocale = 'zh-CN';
+  if ('fontMode' in currentCfg) {
+    delete currentCfg.fontMode;
+  }
   if (!currentCfg.modules || typeof currentCfg.modules !== 'object' || Array.isArray(currentCfg.modules)) {
     currentCfg.modules = {};
   }
   for (const modKey of [
     'i18n',
     'metrics',
+    'tokenAnalytics',
+    'perfShield',
+    'cjkTildeFix',
     'composerWaxSeal',
+    'contextMenu',
+    'updateCheck',
     'deadlockHealer',
     'coldBootHealer',
     'zoomShortcuts',
@@ -2540,9 +4509,35 @@ async function runInstall() {
       }
     }
   }
-  if (canWriteUserCfg) {
-    fs.writeFileSync(userConfigPath, JSON.stringify(currentCfg, null, 2) + '\n', 'utf8');
+  const cliAppExe = String(getArg('--app-exe', '') || '').trim();
+  if (cliAppExe && process.platform === 'win32') {
+    const inferredCh = /insiders/i.test(path.win32.basename(cliAppExe)) ? 'insiders' : 'stable';
+    const validatedAppExe = validateWin32HostExe(cliAppExe, inferredCh);
+    if (validatedAppExe) {
+      if (!currentCfg.win32HostExe || typeof currentCfg.win32HostExe !== 'object' || Array.isArray(currentCfg.win32HostExe)) {
+        currentCfg.win32HostExe = {};
+      }
+      currentCfg.win32HostExe[inferredCh] = validatedAppExe.exePath;
+      writeWin32HostExeCacheEntry(targetDir, inferredCh, validatedAppExe.exePath, 'cli-arg');
+    } else {
+      console.warn(`[Install] Warning: --app-exe "${cliAppExe}" did not pass Antigravity executable validation; ignoring.`);
+    }
   }
+  if (canWriteUserCfg) {
+    const tmpCfgPath = `${userConfigPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    fs.writeFileSync(tmpCfgPath, JSON.stringify(currentCfg, null, 2) + '\n', 'utf8');
+    atomicRenameWithWinRetrySync(tmpCfgPath, userConfigPath);
+  }
+
+  const officialPluginsStatus = syncBundledOfficialPlugins(__dirname, targetDir, {
+    deployToHostConfig: !isCustomSandboxTarget,
+    enableTokenSidecar: currentCfg.modules?.tokenAnalytics !== false
+  });
+  const contextUsageIndicatorStatus = ensureHostContextUsageIndicatorDefault({
+    deployToHostConfig: !isCustomSandboxTarget,
+    enabled: currentCfg.modules?.autoEnableContextUsageIndicator !== false,
+    targetDir
+  });
 
   const realDaemon = path.join(targetCore, 'daemon.mjs');
   let argvStatus = { skipped: true, reason: 'custom-target-dir' };
@@ -2565,8 +4560,12 @@ async function runInstall() {
       { encoding: 'utf8', mode: 0o755 }
     );
 
-    // 注册/更新跨平台自启服务
-    serviceInfo = registerSystemService(targetDir, wrapperDaemon);
+    // 注册/更新跨平台自启服务（热升级阶段 A 传入 --skip-service-restart 时先执行 --once 实机验活，验收通过后再由外层统一重启服务）
+    if (hasFlag('--skip-service-restart')) {
+      serviceInfo = { skipped: true, reason: 'skip-service-restart' };
+    } else {
+      serviceInfo = registerSystemService(targetDir, wrapperDaemon);
+    }
 
     // 立即执行一次 --once 同步注入
     spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', realDaemon, '--once'], {
@@ -2574,14 +4573,102 @@ async function runInstall() {
     });
   }
 
-  const postEnv = isCustomSandboxTarget ? env : await detectEnvironment(currentCfg.channel);
-  const live = isCustomSandboxTarget ? { skipped: true, reason: 'custom-target-dir' } : await inspectLiveWindow(postEnv);
-  const fontsReport = buildFontReport(postEnv);
-  const needsCdpRelaunch =
+  let postEnv = isCustomSandboxTarget ? env : await detectEnvironment(currentCfg.channel);
+  let live = isCustomSandboxTarget ? { skipped: true, reason: 'custom-target-dir' } : await inspectLiveWindow(postEnv);
+  let autoRelaunchStatus = null;
+  let needsCdpRelaunch =
     !isCustomSandboxTarget && !live.reachable && postEnv.cdpStatus === 'missing_opt_in_flag';
+
+  if (
+    needsCdpRelaunch &&
+    !hasFlag('--skip-service-restart') &&
+    !hasFlag('--no-auto-relaunch') &&
+    currentCfg.enabled !== false &&
+    currentCfg.modules?.cdpAutoRelaunch !== false
+  ) {
+    const sessionCtx = detectAntigravityHostSessionContext();
+    const activeWals = hasRecentActiveConversationWal(currentCfg.channel, 15);
+    if (sessionCtx.isAgentToolCall) {
+      autoRelaunchStatus = {
+        performed: false,
+        deferred: true,
+        reason: 'running_inside_antigravity_agent_turn'
+      };
+    } else if (activeWals.length > 0) {
+      autoRelaunchStatus = {
+        performed: false,
+        deferred: true,
+        reason: 'active_conversation_wal_detected',
+        activeWals
+      };
+    } else if (sessionCtx.isDescendantOfHost) {
+      try {
+        const relaunchScript = path.join(targetDir, 'install.mjs');
+        const relaunchSpawnArgs = [
+          '--disable-warning=ExperimentalWarning',
+          relaunchScript,
+          'relaunch',
+          '--channel',
+          currentCfg.channel || 'auto',
+          '--target-dir',
+          targetDir,
+          '--delay-ms',
+          '1200'
+        ];
+        if (cliAppExe) {
+          relaunchSpawnArgs.push('--app-exe', cliAppExe);
+        }
+        const child = spawn(
+          process.execPath,
+          relaunchSpawnArgs,
+          {
+            cwd: os.homedir(),
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true
+          }
+        );
+        child.unref();
+        autoRelaunchStatus = {
+          performed: 'scheduled-detached',
+          delayMs: 1200,
+          pid: child.pid || null,
+          reason: 'integrated_terminal_handoff'
+        };
+        needsCdpRelaunch = false;
+      } catch (err) {
+        autoRelaunchStatus = {
+          performed: false,
+          error: String(err?.message || err)
+        };
+      }
+    } else {
+      const relRes = await executeClientRelaunchCore({
+        channel: currentCfg.channel,
+        targetDir,
+        force: false,
+        appExe: cliAppExe,
+        reason: 'install-auto-takeover'
+      });
+      autoRelaunchStatus = {
+        performed: Boolean(relRes.ok),
+        stoppedPids: relRes.stoppedPids || [],
+        proxySource: relRes.proxySource || 'none',
+        reason: relRes.ok ? 'external_terminal_auto_takeover' : relRes.reason || 'relaunch_incomplete'
+      };
+      postEnv = await detectEnvironment(currentCfg.channel);
+      live = relRes.live?.reachable ? relRes.live : await inspectLiveWindow(postEnv);
+      needsCdpRelaunch = !live.reachable && postEnv.cdpStatus === 'missing_opt_in_flag';
+    }
+  }
+
+  const fontsReport = buildFontReport(postEnv);
   const keepAliveUpgradeWarning =
     !isCustomSandboxTarget && serviceInfo && typeof serviceInfo === 'object' ? serviceInfo.taskUpdateWarning || null : null;
   const warnings = keepAliveUpgradeWarning ? [keepAliveUpgradeWarning] : [];
+  if (!isCustomSandboxTarget && serviceInfo && typeof serviceInfo === 'object' && serviceInfo.serviceWarning) {
+    warnings.push(serviceInfo.serviceWarning);
+  }
   if (!fontsReport.allRequiredInstalled) {
     warnings.push(
       `Missing required fonts (${fontsReport.missing.join('; ')}). Run: node ${JSON.stringify(path.join(targetDir, 'install.mjs'))} install-fonts --auto-download`
@@ -2600,9 +4687,13 @@ async function runInstall() {
         backupCreated,
         userSynced: syncUser,
         userBackupCreated,
+        legacyQuotaUserCleanup,
         argvStatus,
         launcherStatus,
+        officialPluginsStatus,
+        contextUsageIndicatorStatus,
         serviceInfo,
+        autoRelaunch: autoRelaunchStatus,
         fonts: fontsReport,
         warnings,
         config: currentCfg,
@@ -2625,6 +4716,102 @@ async function runInstall() {
       `\n[WARN] Missing fonts detected: ${fontsReport.missing.join(' | ')}\n       Auto-download & install: node ${JSON.stringify(path.join(targetDir, 'install.mjs'))} install-fonts --auto-download`
     );
   }
+}
+
+function stripLegacyMarkedBlocks(content, startMarker, endMarker) {
+  let out = String(content || '');
+  let removedCount = 0;
+  let searchFrom = 0;
+  while (true) {
+    const startIdx = out.indexOf(startMarker, searchFrom);
+    if (startIdx === -1) break;
+    const endIdx = out.indexOf(endMarker, startIdx + startMarker.length);
+    if (endIdx === -1) break;
+    let cutStart = startIdx;
+    while (cutStart > 0 && (out[cutStart - 1] === ' ' || out[cutStart - 1] === '\t')) cutStart -= 1;
+    let cutEnd = endIdx + endMarker.length;
+    while (cutEnd < out.length && (out[cutEnd] === '\r' || out[cutEnd] === '\n')) cutEnd += 1;
+    out = out.slice(0, cutStart) + out.slice(cutEnd);
+    removedCount += 1;
+    searchFrom = cutStart;
+  }
+  if (removedCount > 0) {
+    out = out.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  }
+  return { content: out, removedCount };
+}
+
+function migrateLegacyChuanbanQuotaUserBlocks(targetUserDir, backupsDir) {
+  const result = { cleaned: false, backupDir: null, files: [] };
+  if (!targetUserDir || !fs.existsSync(targetUserDir)) return result;
+
+  const specs = [
+    {
+      filename: 'custom.js',
+      markers: [
+        ['/* __CHUANBAN_GHANG_MANUAL_QUOTA_START__ */', '/* __CHUANBAN_GHANG_MANUAL_QUOTA_END__ */'],
+        ['/* __AG_PLUGIN_QUOTA_BAR_START__ */', '/* __AG_PLUGIN_QUOTA_BAR_END__ */']
+      ]
+    },
+    {
+      filename: 'custom.css',
+      markers: [
+        ['/* __CHUANBAN_GHANG_MANUAL_QUOTA_CSS_START__ */', '/* __CHUANBAN_GHANG_MANUAL_QUOTA_CSS_END__ */'],
+        ['/* __CHUANBAN_PRISM_TACTILE_OVERRIDE_START__ */', '/* __CHUANBAN_PRISM_TACTILE_OVERRIDE_END__ */'],
+        ['/* __AG_PLUGIN_QUOTA_BAR_START__ */', '/* __AG_PLUGIN_QUOTA_BAR_END__ */']
+      ]
+    }
+  ];
+
+  const pending = [];
+  for (const spec of specs) {
+    const filePath = path.join(targetUserDir, spec.filename);
+    if (!fs.existsSync(filePath)) continue;
+    let orig = '';
+    try {
+      orig = fs.readFileSync(filePath, 'utf8');
+    } catch {
+      continue;
+    }
+    let next = orig;
+    let totalRemoved = 0;
+    for (const [startMarker, endMarker] of spec.markers) {
+      const stripped = stripLegacyMarkedBlocks(next, startMarker, endMarker);
+      next = stripped.content;
+      totalRemoved += stripped.removedCount;
+    }
+    if (totalRemoved > 0 && next !== orig) {
+      pending.push({ filename: spec.filename, filePath, orig, next, removedBlocks: totalRemoved });
+    }
+  }
+
+  if (pending.length === 0) return result;
+
+  let backupDir = null;
+  if (backupsDir) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-legacy-quota-user';
+    backupDir = path.join(backupsDir, stamp);
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+
+  for (const item of pending) {
+    if (backupDir) {
+      fs.writeFileSync(path.join(backupDir, item.filename), item.orig, 'utf8');
+    }
+    const tmpPath = `${item.filePath}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, item.next, 'utf8');
+    fs.renameSync(tmpPath, item.filePath);
+    result.files.push({
+      file: item.filename,
+      removedBlocks: item.removedBlocks,
+      bytesBefore: Buffer.byteLength(item.orig, 'utf8'),
+      bytesAfter: Buffer.byteLength(item.next, 'utf8')
+    });
+  }
+
+  result.cleaned = true;
+  result.backupDir = backupDir;
+  return result;
 }
 
 function hasRecentActiveConversationWal(channel = 'auto', windowSec = 15) {
@@ -3104,57 +5291,127 @@ function buildRelaunchPlan(cmdLine, targetMeta = {}) {
   return { args, env, preservedProxyArgs, proxySource };
 }
 
-async function runRelaunch() {
-  const channel = getArg('--channel', 'auto');
-  const force = hasFlag('--force');
-  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+function detectAntigravityHostSessionContext() {
+  const isAgentToolCall = Boolean(
+    process.env.ANTIGRAVITY_SOURCE_METADATA ||
+      process.env.ANTIGRAVITY_AGENT ||
+      process.env.ANTIGRAVITY_CONVERSATION_ID ||
+      process.env.AG_FORCE_INSIDE_AGENT_TEST === '1'
+  );
+  if (process.env.AG_FORCE_EXTERNAL_TERMINAL_TEST === '1') {
+    return { isAgentToolCall: false, isDescendantOfHost: false };
+  }
+  if (isAgentToolCall) {
+    return { isAgentToolCall: true, isDescendantOfHost: true };
+  }
+  if (
+    /^antigravity$/i.test(String(process.env.TERM_PROGRAM || '').trim()) ||
+    Boolean(process.env.ANTIGRAVITY_IPC_HOOK || process.env.VSCODE_IPC_HOOK_CLI)
+  ) {
+    return { isAgentToolCall: false, isDescendantOfHost: true };
+  }
+
+  let curPid = Number(process.ppid) || 0;
+  if (curPid <= 1) return { isAgentToolCall: false, isDescendantOfHost: false };
+
+  if (process.platform === 'darwin' || process.platform === 'linux') {
+    try {
+      const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8', timeout: 2000 });
+      if (ps.status === 0 && ps.stdout) {
+        const table = new Map();
+        for (const line of String(ps.stdout).split(/\r?\n/)) {
+          const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+          if (m) {
+            table.set(Number(m[1]), { ppid: Number(m[2]), cmd: m[3] });
+          }
+        }
+        for (let hop = 0; hop < 16 && curPid > 1; hop++) {
+          const row = table.get(curPid);
+          if (!row) break;
+          if (/Antigravity(?:\s-\sInsiders)?\.app\/|\/antigravity(?:-insiders)?(?:\s|$)|\/Resources\/bin\/language_server/i.test(row.cmd)) {
+            return { isAgentToolCall: false, isDescendantOfHost: true };
+          }
+          if (row.ppid === curPid) break;
+          curPid = row.ppid;
+        }
+      }
+    } catch {}
+    return { isAgentToolCall: false, isDescendantOfHost: false };
+  }
+
+  if (process.platform === 'win32') {
+    try {
+      const psTree = [
+        `$ErrorActionPreference = 'SilentlyContinue'`,
+        `$map = @{}`,
+        `Get-CimInstance Win32_Process | ForEach-Object { $map[[int]$_.ProcessId] = @{ ppid = [int]$_.ParentProcessId; name = [string]$_.Name; exe = [string]$_.ExecutablePath } }`,
+        `$cur = ${curPid}; $hit = $false`,
+        `for ($i = 0; $i -lt 16 -and $cur -gt 4; $i++) {`,
+        `  $n = $map[$cur]; if ($null -eq $n) { break }`,
+        `  if ($n.name -match '^Antigravity( - Insiders)?\\.exe$|^language_server' -or $n.exe -match '\\\\Antigravity( - Insiders)?\\\\') { $hit = $true; break }`,
+        `  if ($n.ppid -eq $cur) { break }`,
+        `  $cur = $n.ppid`,
+        `}`,
+        `Write-Output $(if ($hit) { '1' } else { '0' })`
+      ].join('; ');
+      const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psTree], {
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 3500
+      });
+      if (String(r.stdout || '').trim() === '1') {
+        return { isAgentToolCall: false, isDescendantOfHost: true };
+      }
+    } catch {}
+  }
+  return { isAgentToolCall: false, isDescendantOfHost: false };
+}
+
+async function executeClientRelaunchCore({
+  channel = 'auto',
+  targetDir = resolveDefaultTargetDir(),
+  force = false,
+  delayMs = 0,
+  appExe = '',
+  reason = 'manual-cli-relaunch'
+} = {}) {
   const daemonPath = path.join(targetDir, 'core', 'daemon.mjs');
+  if (delayMs > 0) {
+    sleepSync(Math.min(10000, delayMs));
+  }
 
   if (!force) {
     const activeWals = hasRecentActiveConversationWal(channel, 15);
     if (activeWals.length > 0) {
-      console.error(
-        JSON.stringify(
-          {
-            ok: false,
-            reason: 'active_conversation_detected',
-            activeWals,
-            hint: 'An Agent conversation updated its WAL within the last 15s. Wait until the turn finishes, or pass --force to relaunch anyway.'
-          },
-          null,
-          2
-        )
-      );
-      process.exit(2);
+      return {
+        ok: false,
+        exitCode: 2,
+        reason: 'active_conversation_detected',
+        activeWals,
+        hint: 'An Agent conversation updated its WAL within the last 15s. Wait until the turn finishes, or pass --force to relaunch anyway.'
+      };
     }
   }
 
-  const hostBefore = readHostVersionAndProcesses(channel);
+  const hostBefore = readHostVersionAndProcesses(channel, { targetDir, appExe });
   const procsToStop = hostBefore.runningProcesses;
   const home = os.homedir();
 
-  // 写入防重入冷却锁，告知后台守护进程 M2 本次为主动接力重启
-  const guardFile = path.join(os.tmpdir(), 'ag-cdp-relaunch-guard.json');
-  try {
-    const prevGuard = fs.existsSync(guardFile) ? JSON.parse(fs.readFileSync(guardFile, 'utf8')) : {};
-    const prevHandled = Array.isArray(prevGuard.handledPids) ? prevGuard.handledPids : [];
-    fs.writeFileSync(
-      guardFile,
-      JSON.stringify(
-        {
-          lastRelaunchAtMs: Date.now(),
-          lastChannel: channel,
-          reason: 'manual-cli-relaunch',
-          handledPids: Array.from(new Set([...prevHandled.slice(-15), ...procsToStop.map((p) => p.pid)]))
-        },
-        null,
-        2
-      ) + '\n',
-      'utf8'
-    );
-  } catch {}
-
-  let launchTarget = procsToStop[0] || null;
+  let launchTarget = procsToStop[0] ? { ...procsToStop[0] } : null;
+  if (launchTarget && process.platform === 'win32' && (!launchTarget.exePath || !fs.existsSync(launchTarget.exePath))) {
+    const targetCh = normalizeWin32Channel(launchTarget.channel);
+    const resolved =
+      hostBefore.detectedExes?.[targetCh] ||
+      resolveWin32HostExeFast({
+        channel: targetCh,
+        targetDir,
+        explicitExe: appExe,
+        configWin32HostExe: readUserConfigWin32HostExe(targetDir),
+        runningProcs: procsToStop,
+        homeDir: home
+      }).exePath;
+    if (resolved) launchTarget.exePath = resolved;
+  }
   if (!launchTarget) {
     if (process.platform === 'darwin') {
       const appPath =
@@ -3165,20 +5422,27 @@ async function runRelaunch() {
             ) || '/Applications/Antigravity.app';
       launchTarget = { channel: channel === 'insiders' ? 'insiders' : 'stable', appPath, exePath: '' };
     } else if (process.platform === 'win32') {
-      const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-      const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-      const cands =
-        channel === 'insiders'
-          ? [
-              path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
-              path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-            ]
-          : [
-              path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-              path.join(progFiles, 'Antigravity', 'Antigravity.exe')
-            ];
-      const exePath = cands.find((p) => fs.existsSync(p)) || '';
-      launchTarget = { channel: channel === 'insiders' ? 'insiders' : 'stable', appPath: '', exePath };
+      const configWin32HostExe = readUserConfigWin32HostExe(targetDir);
+      const tryChList = channel === 'insiders' ? ['insiders'] : channel === 'stable' ? ['stable'] : ['stable', 'insiders'];
+      let resolvedCh = tryChList[0];
+      let resolvedExe = '';
+      for (const chCand of tryChList) {
+        const hit =
+          hostBefore.detectedExes?.[chCand] ||
+          resolveWin32HostExeFast({
+            channel: chCand,
+            targetDir,
+            explicitExe: appExe,
+            configWin32HostExe,
+            homeDir: home
+          }).exePath;
+        if (hit && fs.existsSync(hit)) {
+          resolvedCh = chCand;
+          resolvedExe = hit;
+          break;
+        }
+      }
+      launchTarget = { channel: resolvedCh, appPath: '', exePath: resolvedExe };
     } else {
       const exePath = ['/usr/bin/antigravity', '/usr/local/bin/antigravity', '/opt/Antigravity/antigravity'].find((p) =>
         fs.existsSync(p)
@@ -3186,6 +5450,64 @@ async function runRelaunch() {
       launchTarget = { channel: 'stable', appPath: '', exePath: exePath || 'antigravity' };
     }
   }
+
+  // CRITICAL pre-flight guard: verify target executable BEFORE stopping any running Antigravity process!
+  const hasValidLaunchTarget =
+    process.platform === 'darwin'
+      ? Boolean(launchTarget.appPath)
+      : process.platform === 'win32'
+      ? Boolean(launchTarget.exePath && fs.existsSync(launchTarget.exePath))
+      : Boolean(launchTarget.exePath);
+  if (!hasValidLaunchTarget) {
+    return {
+      ok: false,
+      exitCode: 1,
+      reason: 'executable_not_found',
+      channel: launchTarget.channel || channel,
+      hint:
+        process.platform === 'win32'
+          ? 'Could not locate Antigravity.exe on disk. Pass --app-exe "E:\\Apps\\Antigravity\\Antigravity.exe" or set environment variable ANTIGRAVITY_EXE (ANTIGRAVITY_INSIDERS_EXE for Insiders).'
+          : 'Could not locate Antigravity executable to relaunch.'
+    };
+  }
+
+  // 写入防重入冷却锁，告知后台守护进程 M2 本次为主动接力重启（按通道隔离且保留其他通道及历史熔断状态）
+  const guardFile = path.join(os.tmpdir(), 'ag-cdp-relaunch-guard.json');
+  try {
+    const prevGuard = fs.existsSync(guardFile) ? JSON.parse(fs.readFileSync(guardFile, 'utf8')) : {};
+    const prevHandled = Array.isArray(prevGuard.handledPids) ? prevGuard.handledPids : [];
+    const relaunchNowMs = Date.now();
+    const targetCh = launchTarget.channel || (channel === 'insiders' ? 'insiders' : 'stable');
+    const prevByChannel =
+      prevGuard && typeof prevGuard.byChannel === 'object' && !Array.isArray(prevGuard.byChannel)
+        ? { ...prevGuard.byChannel }
+        : {};
+    const prevChEntry =
+      prevByChannel[targetCh] && typeof prevByChannel[targetCh] === 'object' ? prevByChannel[targetCh] : {};
+    prevByChannel[targetCh] = {
+      ...prevChEntry,
+      lastRelaunchAtMs: relaunchNowMs,
+      lastOldPid: procsToStop[0]?.pid || 0,
+      cdpConfirmedAtMs: 0,
+      unconfirmedStreak: 0,
+      reason
+    };
+    fs.writeFileSync(
+      guardFile,
+      JSON.stringify(
+        {
+          lastRelaunchAtMs: relaunchNowMs,
+          lastChannel: targetCh,
+          reason,
+          handledPids: Array.from(new Set([...prevHandled.slice(-15), ...procsToStop.map((p) => p.pid)])),
+          byChannel: prevByChannel
+        },
+        null,
+        2
+      ) + '\n',
+      'utf8'
+    );
+  } catch {}
 
   // 在终止旧主进程之前提前构建重启计划（确保 Linux 下 /proc/<pid>/cmdline 存活可读）
   const relaunchPlan = buildRelaunchPlan(launchTarget.cmd, launchTarget);
@@ -3235,8 +5557,7 @@ async function runRelaunch() {
     });
     child.unref();
   } else {
-    console.error(JSON.stringify({ ok: false, reason: 'executable_not_found' }, null, 2));
-    process.exit(1);
+    return { ok: false, exitCode: 1, reason: 'executable_not_found' };
   }
 
   let live = { reachable: false };
@@ -3256,24 +5577,42 @@ async function runRelaunch() {
   }
 
   const ok = Boolean(live.reachable && live.state?.hasStyle);
-  console.log(
-    JSON.stringify(
-      {
-        ok,
-        stoppedPids: procsToStop.map((p) => p.pid),
-        proxySource: relaunchPlan.proxySource,
-        preservedProxyArgs: relaunchPlan.preservedProxyArgs.map(redactProxyCredentials),
-        version: live.state?.version || null,
-        themeStyle: Boolean(live.state?.hasStyle),
-        dictCount: live.state?.dictCount || 0,
-        pillMounted: Boolean(live.state?.pillMounted),
-        live
-      },
-      null,
-      2
-    )
-  );
-  if (!ok) process.exit(1);
+  return {
+    ok,
+    exitCode: ok ? 0 : 1,
+    stoppedPids: procsToStop.map((p) => p.pid),
+    proxySource: relaunchPlan.proxySource,
+    preservedProxyArgs: relaunchPlan.preservedProxyArgs.map(redactProxyCredentials),
+    version: live.state?.version || null,
+    themeStyle: Boolean(live.state?.hasStyle),
+    dictCount: live.state?.dictCount || 0,
+    pillMounted: Boolean(live.state?.pillMounted),
+    live
+  };
+}
+
+async function runRelaunch() {
+  const channel = getArg('--channel', 'auto');
+  const force = hasFlag('--force');
+  const delayMs = Math.max(0, parseInt(getArg('--delay-ms', '0'), 10) || 0);
+  const appExe = String(getArg('--app-exe', '') || '').trim();
+  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const res = await executeClientRelaunchCore({
+    channel,
+    targetDir,
+    force,
+    delayMs,
+    appExe,
+    reason: 'manual-cli-relaunch'
+  });
+  if (!res.ok && (res.reason === 'active_conversation_detected' || res.reason === 'executable_not_found')) {
+    const { exitCode, ...payload } = res;
+    console.error(JSON.stringify(payload, null, 2));
+    process.exit(exitCode || 1);
+  }
+  const { exitCode, ...payload } = res;
+  console.log(JSON.stringify(payload, null, 2));
+  if (!res.ok) process.exit(exitCode || 1);
 }
 
 async function runVerify() {
@@ -3345,6 +5684,22 @@ async function runRollback() {
     process.exit(1);
   }
 
+  const skipServiceRestart = hasFlag('--skip-service-restart');
+  if (!isCustomSandboxTarget) {
+    if (!skipServiceRestart) {
+      stopRunningDaemonProcesses();
+    }
+    const outgoingDaemon = path.join(targetCore, 'daemon.mjs');
+    if (fs.existsSync(outgoingDaemon)) {
+      try {
+        spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', outgoingDaemon, '--cleanup-only'], {
+          stdio: 'ignore',
+          windowsHide: true,
+          timeout: 8000
+        });
+      } catch {}
+    }
+  }
   fs.rmSync(targetCore, { recursive: true, force: true });
   copyDirRecursive(restoreSource, targetCore);
 
@@ -3352,35 +5707,47 @@ async function runRollback() {
   const realDaemon = path.join(targetCore, 'daemon.mjs');
   const wrapperDaemon = path.join(os.homedir(), '.gemini', 'antigravity', 'scripts', 'antigravity-font-daemon.mjs');
   if (!isCustomSandboxTarget) {
-    if (process.platform === 'darwin') {
-      const uid = process.getuid ? process.getuid() : 501;
-      try {
-        execSync(`launchctl kickstart -k gui/${uid}/com.antigravity.customfont 2>/dev/null || launchctl kickstart -k gui/${uid}/com.antigravity.theme 2>/dev/null || true`);
-      } catch {}
-    } else if (process.platform === 'linux') {
-      try {
-        execSync('systemctl --user restart antigravity-theme.service 2>/dev/null || true');
-      } catch {}
-    } else if (process.platform === 'win32') {
-      stopRunningDaemonProcesses();
-      let restartedViaTask = false;
-      try {
-        const r = spawnSync('schtasks', ['/Run', '/TN', 'AntigravityThemeDaemon'], {
-          stdio: 'ignore',
-          windowsHide: true
-        });
-        restartedViaTask = r.status === 0;
-      } catch {}
-      if (!restartedViaTask) {
+    if (!skipServiceRestart) {
+      if (process.platform === 'darwin') {
         try {
-          const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fs.existsSync(wrapperDaemon) ? wrapperDaemon : realDaemon], {
-            cwd: os.homedir(),
-            detached: true,
+          const target = resolveDarwinLaunchAgentTarget();
+          if (target.exists) {
+            ensureDarwinLaunchAgentRunning({
+              uid: target.uid,
+              label: target.label,
+              plistPath: target.activePlist
+            });
+          } else {
+            execSync(
+              `launchctl kickstart -k gui/${target.uid}/com.antigravity.customfont 2>/dev/null || launchctl kickstart -k gui/${target.uid}/com.antigravity.theme 2>/dev/null || true`
+            );
+          }
+        } catch {}
+      } else if (process.platform === 'linux') {
+        try {
+          execSync('systemctl --user restart antigravity-theme.service 2>/dev/null || true');
+        } catch {}
+      } else if (process.platform === 'win32') {
+        stopRunningDaemonProcesses();
+        let restartedViaTask = false;
+        try {
+          const r = spawnSync('schtasks', ['/Run', '/TN', 'AntigravityThemeDaemon'], {
             stdio: 'ignore',
             windowsHide: true
           });
-          child.unref();
+          restartedViaTask = r.status === 0;
         } catch {}
+        if (!restartedViaTask) {
+          try {
+            const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fs.existsSync(wrapperDaemon) ? wrapperDaemon : realDaemon], {
+              cwd: os.homedir(),
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true
+            });
+            child.unref();
+          } catch {}
+        }
       }
     }
     spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', realDaemon, '--once'], {
@@ -3390,12 +5757,25 @@ async function runRollback() {
 
   const env = await detectEnvironment('auto');
   const live = isCustomSandboxTarget ? { skipped: true, reason: 'custom-target-dir' } : await inspectLiveWindow(env);
+  let presetFallbackNote = null;
+  try {
+    const restoredManifest = JSON.parse(fs.readFileSync(path.join(targetCore, 'manifest.json'), 'utf8'));
+    const userCfgPath = path.join(targetDir, 'user', 'config.json');
+    if (fs.existsSync(userCfgPath) && compareSemver(restoredManifest.version || '0.0.0', '6.1.0') < 0) {
+      const ucfg = JSON.parse(fs.readFileSync(userCfgPath, 'utf8'));
+      if (ucfg && (ucfg.preset === 'meadow' || ucfg.darkPreset === 'forest-night')) {
+        presetFallbackNote =
+          'user/config.json retains v6.1.0 preset ("meadow"/"forest-night"); older core safely renders fallback ("morandi"/"onyx") until switched.';
+      }
+    }
+  } catch {}
   console.log(
     JSON.stringify(
       {
         ok: true,
         restoredFrom: restoreSource,
         restoredTo: targetCore,
+        ...(presetFallbackNote ? { presetFallbackNote } : {}),
         live
       },
       null,
@@ -3404,12 +5784,147 @@ async function runRollback() {
   );
 }
 
-let _cachedWinSystemProxy = undefined;
-function detectWindowsSystemProxy() {
-  if (process.platform !== 'win32') return null;
-  if (_cachedWinSystemProxy !== undefined) return _cachedWinSystemProxy;
-  _cachedWinSystemProxy = null;
-  const envHasProxy = Boolean(
+// ============================================================================
+// 2.6 更新缓存诊断、双源清单探测与事务性自举升级 (upgrade)
+// ============================================================================
+function getUpdateCheckCachePath(targetDir) {
+  return path.join(targetDir, '.cache', 'update-check.json');
+}
+
+function readUpdateCheckCache(targetDir) {
+  const p = getUpdateCheckCachePath(targetDir);
+  if (!fs.existsSync(p)) return null;
+  try {
+    const raw = fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function atomicRenameWithWinRetrySync(tmpPath, destPath) {
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        fs.renameSync(tmpPath, destPath);
+        return;
+      } catch (err) {
+        const retryable =
+          process.platform === 'win32' &&
+          err &&
+          (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES');
+        if (!retryable) throw err;
+        sleepSync(35 * (attempt + 1));
+      }
+    }
+    fs.copyFileSync(tmpPath, destPath);
+  } finally {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+  }
+}
+
+function formatCliPathArg(filePath) {
+  const s = String(filePath || '');
+  if (process.platform === 'win32') {
+    return `"${s.replace(/\\+$/, (m) => m + m).replace(/"/g, '\\"')}"`;
+  }
+  return `"${s.replace(/(["\\$`])/g, '\\$1')}"`;
+}
+
+function writeUpdateCheckCache(targetDir, data) {
+  const cachePath = getUpdateCheckCachePath(targetDir);
+  const cacheDir = path.dirname(cachePath);
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+    atomicRenameWithWinRetrySync(tmpPath, cachePath);
+  } catch {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+  }
+}
+
+function readInstalledCoreManifest(targetDir) {
+  const mp = path.join(targetDir, 'core', 'manifest.json');
+  if (!fs.existsSync(mp)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(mp, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+}
+
+function isUpdateAvailableVersion(currentVer, candidateVer) {
+  const curParsed = parseFullSemver(currentVer);
+  const candParsed = parseFullSemver(candidateVer);
+  if (!curParsed || !candParsed) {
+    return Boolean(candidateVer && currentVer && String(candidateVer).replace(/^v/i, '') !== String(currentVer).replace(/^v/i, ''));
+  }
+  return compareFullSemver(candidateVer, currentVer) > 0;
+}
+
+function buildDoctorUpdateSection(targetDir, env = null) {
+  const manifest = readInstalledCoreManifest(targetDir);
+  const current = manifest?.version ? String(manifest.version) : null;
+  let updateCheckEnabled = true;
+  const userCfgPath = path.join(targetDir, 'user', 'config.json');
+  if (fs.existsSync(userCfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(userCfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (cfg?.modules && typeof cfg.modules.updateCheck === 'boolean') {
+        updateCheckEnabled = cfg.modules.updateCheck;
+      }
+    } catch {}
+  }
+  const cache = readUpdateCheckCache(targetDir);
+  const latest = cache?.latestVersion ? String(cache.latestVersion) : null;
+  const dismissedVersion = cache?.dismissedVersion ? String(cache.dismissedVersion) : null;
+  const minAntigravityVersion =
+    typeof cache?.minAntigravityVersion === 'string' && cache.minAntigravityVersion.trim()
+      ? cache.minAntigravityVersion.trim()
+      : null;
+  const minInsidersBuild = normalizeInsidersBuildFloor(cache?.minInsidersBuild);
+  const minNodeVersion =
+    typeof cache?.minNodeVersion === 'string' && cache.minNodeVersion.trim() ? cache.minNodeVersion.trim() : null;
+  const hostEval = evaluateHostAppCompatibility({
+    channel: env?.channel || resolveEffectiveUpdateChannel(targetDir),
+    channelVersions: env?.channelVersions || null,
+    activeChannels: Array.isArray(env?.runningProcesses) ? env.runningProcesses.map((p) => p.channel) : [],
+    fallbackVersion: env?.appVersion || cache?.hostAppVersion || null,
+    minAntigravityVersion,
+    minInsidersBuild
+  });
+  const hostAppVersion = hostEval.version;
+  const newer = Boolean(latest && current && isUpdateAvailableVersion(current, latest));
+  const hostCompatible = hostEval.compatible;
+  const nodeCompatible = !minNodeVersion || semverSatisfiesMin(process.versions.node, minNodeVersion);
+  const available = Boolean(newer && hostCompatible && nodeCompatible);
+  const dismissed = Boolean(available && dismissedVersion && dismissedVersion === latest);
+  return {
+    enabled: updateCheckEnabled,
+    current,
+    latest,
+    available,
+    incompatibleHost: Boolean(newer && !hostCompatible),
+    incompatibleNode: Boolean(newer && !nodeCompatible),
+    minAntigravityVersion,
+    minNodeVersion,
+    hostAppVersion,
+    dismissed,
+    checkedAt: cache?.checkedAt || null,
+    source: cache?.source || null,
+    releaseUrl: cache?.releaseUrl || GITHUB_RELEASES_LATEST_URL,
+    upgradeCommand: `node ${formatCliPathArg(path.join(targetDir, 'install.mjs'))} upgrade`
+  };
+}
+
+function hasProcessProxyEnv() {
+  return Boolean(
     process.env.HTTPS_PROXY ||
       process.env.https_proxy ||
       process.env.HTTP_PROXY ||
@@ -3417,7 +5932,1544 @@ function detectWindowsSystemProxy() {
       process.env.ALL_PROXY ||
       process.env.all_proxy
   );
-  if (envHasProxy) return null;
+}
+
+function parseWindowsProxyFromRegStdout(out) {
+  const text = String(out || '');
+  if (!text) return null;
+  const enabledMatch = text.match(/ProxyEnable\s+REG_DWORD\s+0x([0-9a-f]+)/i);
+  if (!enabledMatch || parseInt(enabledMatch[1], 16) !== 1) return null;
+  const serverMatch = text.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/i);
+  if (!serverMatch) return null;
+  const raw = serverMatch[1].trim();
+  if (!raw) return null;
+  let picked = raw;
+  if (raw.includes('=')) {
+    const pairs = raw.split(';').map((s) => s.trim()).filter(Boolean);
+    const map = Object.create(null);
+    for (const p of pairs) {
+      const idx = p.indexOf('=');
+      if (idx > 0) map[p.slice(0, idx).trim().toLowerCase()] = p.slice(idx + 1).trim();
+    }
+    if (map.https) picked = map.https;
+    else if (map.http) picked = map.http;
+    else if (map.socks) picked = map.socks.includes('://') ? map.socks : `socks5h://${map.socks}`;
+    else picked = pairs[0].slice(pairs[0].indexOf('=') + 1).trim();
+  }
+  if (picked && !/^[a-z0-9+.-]+:\/\//i.test(picked)) {
+    picked = `http://${picked}`;
+  }
+  return picked || null;
+}
+
+function execFileAsync(bin, cmdArgs, { timeoutMs = 8000, maxBuffer = 512 * 1024, signal = null } = {}) {
+  return new Promise((resolve) => {
+    const opts = { encoding: 'utf8', windowsHide: true, maxBuffer, timeout: timeoutMs };
+    if (signal) opts.signal = signal;
+    execFile(bin, cmdArgs, opts, (err, stdout) => {
+      const aborted = Boolean(
+        signal?.aborted || (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'))
+      );
+      const code = err ? (typeof err.code === 'number' ? err.code : String(err.code || 'ERR')) : 0;
+      if (err) resolve({ ok: false, aborted, code, error: err.message || String(err), stdout: String(stdout || '') });
+      else resolve({ ok: true, aborted: false, code: 0, error: '', stdout: String(stdout || '') });
+    });
+  });
+}
+
+async function detectWindowsSystemProxyAsync() {
+  if (process.platform !== 'win32') return null;
+  if (_cachedWinSystemProxy !== undefined) return _cachedWinSystemProxy;
+  if (hasProcessProxyEnv()) return null;
+  _cachedWinSystemProxy = null;
+  try {
+    const r = await execFileAsync(
+      'reg',
+      ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+      { timeoutMs: 3000 }
+    );
+    if (r.ok && r.stdout) {
+      _cachedWinSystemProxy = parseWindowsProxyFromRegStdout(r.stdout);
+    }
+  } catch {
+    _cachedWinSystemProxy = null;
+  }
+  return _cachedWinSystemProxy;
+}
+
+async function resolveUpdateCurlProxyAsync() {
+  const hasEnvProxy = hasProcessProxyEnv();
+  const winProxy = hasEnvProxy ? null : await detectWindowsSystemProxyAsync();
+  return {
+    proxyUrl: winProxy || '',
+    hasEnvProxy,
+    hasEffectiveProxy: Boolean(hasEnvProxy || winProxy)
+  };
+}
+
+function combineAbortSignals(timeoutMs, externalSignal = null) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return externalSignal ? AbortSignal.any([timeoutSignal, externalSignal]) : timeoutSignal;
+}
+
+function firstTruthyAsync(promises) {
+  if (!Array.isArray(promises) || promises.length === 0) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let remaining = promises.length;
+    let settled = false;
+    for (const p of promises) {
+      Promise.resolve(p).then(
+        (val) => {
+          if (settled) return;
+          if (val) {
+            settled = true;
+            resolve(val);
+            return;
+          }
+          remaining -= 1;
+          if (remaining <= 0) {
+            settled = true;
+            resolve(null);
+          }
+        },
+        () => {
+          if (settled) return;
+          remaining -= 1;
+          if (remaining <= 0) {
+            settled = true;
+            resolve(null);
+          }
+        }
+      );
+    }
+  });
+}
+
+async function fetchTextWithProxyFallback(
+  urlStr,
+  { timeoutSec = 8, maxBytes = 256 * 1024, signal = null, proxyInfo = null } = {}
+) {
+  if (signal?.aborted) return { ok: false, aborted: true, error: 'aborted' };
+  const isLoopback = isLoopbackHttpUrl(urlStr);
+  const resolvedProxy = isLoopback ? { proxyUrl: '', hasEnvProxy: false, hasEffectiveProxy: false } : proxyInfo || (await resolveUpdateCurlProxyAsync());
+  if (signal?.aborted) return { ok: false, aborted: true, error: 'aborted' };
+
+  let curlCode = null;
+  let curlErrorMsg = '';
+  try {
+    const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+    const curlArgs = ['-fsSL', '--connect-timeout', '5', '--max-time', String(timeoutSec), '--max-filesize', String(maxBytes)];
+    if (isLoopback) curlArgs.push('--noproxy', '*');
+    else if (resolvedProxy.proxyUrl) curlArgs.push('--proxy', resolvedProxy.proxyUrl);
+    curlArgs.push(urlStr);
+    const cr = await execFileAsync(curlBin, curlArgs, {
+      timeoutMs: (timeoutSec + 3) * 1000,
+      maxBuffer: maxBytes + 64 * 1024,
+      signal
+    });
+    if (cr.ok && typeof cr.stdout === 'string' && cr.stdout.trim()) {
+      return { ok: true, text: cr.stdout, method: resolvedProxy.proxyUrl ? 'curl(win-system-proxy)' : 'curl' };
+    }
+    if (cr.aborted || signal?.aborted) {
+      return { ok: false, aborted: true, error: 'aborted' };
+    }
+    if (cr.code === 22) {
+      return { ok: false, curlExitCode: 22, error: 'HTTP error (curl status 22)' };
+    }
+    curlCode = cr.code;
+    curlErrorMsg = cr.error || (typeof cr.code === 'number' ? `curl failed with exit code ${cr.code}` : String(cr.code));
+  } catch (e) {
+    curlCode = e?.code || 'ERR';
+    curlErrorMsg = String(e?.message || e);
+  }
+
+  if (!isLoopback && resolvedProxy.hasEffectiveProxy && curlCode !== 'ENOENT') {
+    return { ok: false, error: curlErrorMsg || `curl failed with exit code ${curlCode}` };
+  }
+
+  try {
+    const res = await fetch(urlStr, {
+      redirect: 'follow',
+      signal: combineAbortSignals(timeoutSec * 1000, signal),
+      headers: { Accept: 'application/json, text/plain;q=0.9, */*;q=0.8' }
+    });
+    if (!res.ok) {
+      return { ok: false, httpStatus: res.status, error: `HTTP ${res.status}` };
+    }
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      return { ok: false, error: 'response_too_large' };
+    }
+    return { ok: true, text, method: 'node-fetch' };
+  } catch (err) {
+    const aborted = Boolean(signal?.aborted || err?.name === 'AbortError');
+    return { ok: false, ...(aborted ? { aborted: true } : {}), error: String(err?.message || err) };
+  }
+}
+
+async function resolveGithubLatestTagFallback({
+  timeoutSec = 8,
+  signal = null,
+  proxyInfo = null,
+  redirectUrlOverride = null,
+  allowLoopbackOrigin = null
+} = {}) {
+  if (signal?.aborted) return { ok: false, aborted: true, error: 'aborted' };
+  const resolvedProxy = proxyInfo || (await resolveUpdateCurlProxyAsync());
+  if (signal?.aborted) return { ok: false, aborted: true, error: 'aborted' };
+
+  const targetLatestUrl = redirectUrlOverride || GITHUB_RELEASES_LATEST_URL;
+  const isLoopback = isLoopbackHttpUrl(targetLatestUrl);
+  let headerTarget = '';
+  let curlCode = null;
+  try {
+    const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+    const curlArgs = ['-sSI', '--connect-timeout', '5', '--max-time', String(timeoutSec)];
+    if (isLoopback) curlArgs.push('--noproxy', '*');
+    else if (resolvedProxy.proxyUrl) curlArgs.push('--proxy', resolvedProxy.proxyUrl);
+    curlArgs.push(targetLatestUrl);
+    const cr = await execFileAsync(curlBin, curlArgs, {
+      timeoutMs: (timeoutSec + 3) * 1000,
+      signal
+    });
+    if (cr.aborted || signal?.aborted) {
+      return { ok: false, aborted: true, error: 'aborted' };
+    }
+    if (cr.ok && cr.stdout) {
+      headerTarget = String(cr.stdout);
+    }
+    curlCode = cr.code;
+  } catch (e) {
+    curlCode = e?.code || 'ERR';
+  }
+
+  let match = String(headerTarget).match(/\/releases\/tag\/(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)/i);
+  if (!match && (isLoopback || !resolvedProxy.hasEffectiveProxy || curlCode === 'ENOENT')) {
+    try {
+      const res = await fetch(targetLatestUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: combineAbortSignals(timeoutSec * 1000, signal)
+      });
+      headerTarget = res.headers?.get?.('location') || res.url || '';
+      match = String(headerTarget).match(/\/releases\/tag\/(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)/i);
+    } catch {}
+  }
+
+  if (!match) {
+    return { ok: false, error: `Unable to resolve GitHub latest tag from ${targetLatestUrl}` };
+  }
+  const tag = match[1].startsWith('v') ? match[1] : `v${match[1]}`;
+  const cleanVer = tag.replace(/^v/i, '');
+  const baseRepoUrl = allowLoopbackOrigin ? `${allowLoopbackOrigin}/gh` : GITHUB_REPO_URL;
+  const baseR2Url = allowLoopbackOrigin ? `${allowLoopbackOrigin}/r2` : R2_UPDATE_BASE_URL;
+  return {
+    ok: true,
+    source: 'github-releases-redirect',
+    manifest: {
+      schemaVersion: 1,
+      name: 'chuanban-antigravity-theme-patch',
+      channel: 'stable',
+      version: cleanVer,
+      releasedAt: null,
+      minNodeVersion: '22.0.0',
+      changelog: [],
+      coreUpdateBundle: {
+        filename: `core-update-v${cleanVer}.zip`,
+        sha256: null,
+        mirrors: [
+          { id: 'github-release', url: `${baseRepoUrl}/releases/download/${tag}/core-update-v${cleanVer}.zip` },
+          { id: 'github-release-full', url: `${baseRepoUrl}/releases/download/${tag}/chuanban-antigravity-theme-patch-v${cleanVer}.zip` },
+          { id: 'cloudflare-r2', url: `${baseR2Url}/core-update-v${cleanVer}.zip` }
+        ]
+      },
+      fullReleaseUrl: `${GITHUB_REPO_URL}/releases/tag/${tag}`
+    }
+  };
+}
+
+function pickBestManifestResult(results) {
+  let best = null;
+  for (const item of results) {
+    if (!item || !item.manifest || typeof item.manifest.version !== 'string') continue;
+    if (!best) {
+      best = item;
+      continue;
+    }
+    const cmp = compareFullSemver(item.manifest.version, best.manifest.version);
+    if (cmp > 0) {
+      best = item;
+    } else if (cmp === 0) {
+      const tCur = Date.parse(item.manifest.releasedAt || '') || 0;
+      const tBest = Date.parse(best.manifest.releasedAt || '') || 0;
+      if (tCur > tBest) {
+        best = item;
+      }
+    }
+  }
+  return best;
+}
+
+async function fetchRemoteUpdateMetadata({
+  manifestUrlOverride = null,
+  requestedVersion = null,
+  preferredMirror = null,
+  currentVersion = null,
+  targetDir = null
+} = {}) {
+  const loopbackCfg = !manifestUrlOverride && !requestedVersion ? readActiveLoopbackUpdateTestConfig(targetDir) : null;
+  const allowLoopbackOrigin = manifestUrlOverride && isLoopbackHttpUrl(manifestUrlOverride)
+    ? new URL(manifestUrlOverride).origin
+    : loopbackCfg?.origin || null;
+
+  if (requestedVersion) {
+    const m = String(requestedVersion).trim().match(/^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/i);
+    if (!m) {
+      return { ok: false, error: `Invalid --version "${requestedVersion}". Expected format like 6.1.1, v6.1.1, or 6.1.1-rc.1.` };
+    }
+    const cleanVer = m[1];
+    const tag = `v${cleanVer}`;
+    if (!manifestUrlOverride) {
+      return {
+        ok: true,
+        allowLoopbackOrigin: null,
+        source: 'explicit-version-tag',
+        manifest: {
+          schemaVersion: 1,
+          name: 'chuanban-antigravity-theme-patch',
+          channel: 'stable',
+          version: cleanVer,
+          minNodeVersion: '22.0.0',
+          changelog: [],
+          coreUpdateBundle: {
+            filename: `core-update-v${cleanVer}.zip`,
+            sha256: null,
+            mirrors: [
+              { id: 'cloudflare-r2', url: `${R2_UPDATE_BASE_URL}/core-update-v${cleanVer}.zip` },
+              { id: 'github-release', url: `${GITHUB_REPO_URL}/releases/download/${tag}/core-update-v${cleanVer}.zip` },
+              { id: 'github-release-full', url: `${GITHUB_REPO_URL}/releases/download/${tag}/chuanban-antigravity-theme-patch-v${cleanVer}.zip` }
+            ]
+          },
+          fullReleaseUrl: `${GITHUB_REPO_URL}/releases/tag/${tag}`
+        }
+      };
+    }
+  }
+
+  const baseManifestMirrors = loopbackCfg
+    ? [
+        { id: 'cloudflare-r2', url: loopbackCfg.r2ManifestUrl },
+        { id: 'github-release', url: loopbackCfg.ghManifestUrl }
+      ]
+    : UPDATE_MANIFEST_MIRRORS;
+
+  const candidateMirrors = manifestUrlOverride
+    ? [{ id: 'custom-manifest', url: manifestUrlOverride }]
+    : resolveAssetMirrors({ mirrors: baseManifestMirrors, url: baseManifestMirrors[0].url }, { preferredMirror });
+
+  const errors = [];
+  if (manifestUrlOverride) {
+    const m = candidateMirrors[0];
+    if (!isAllowedUpdateUrl(m.url, { allowLoopbackOrigin })) {
+      errors.push({ mirror: m.id, url: m.url, error: 'blocked_untrusted_manifest_url' });
+      return { ok: false, errors, error: 'Failed to fetch update manifest from custom URL' };
+    }
+    const res = await fetchTextWithProxyFallback(withManifestCacheBust(m.url), { timeoutSec: 6, maxBytes: 256 * 1024 });
+    if (!res.ok) {
+      errors.push({ mirror: m.id, url: m.url, error: res.error || `HTTP ${res.httpStatus || 0}` });
+      return { ok: false, errors, error: 'Failed to fetch update manifest from custom URL' };
+    }
+    try {
+      const parsed = JSON.parse(String(res.text).replace(/^\uFEFF/, ''));
+      if (parsed && typeof parsed === 'object' && typeof parsed.version === 'string' && parsed.coreUpdateBundle) {
+        return { ok: true, allowLoopbackOrigin, source: m.id, manifest: parsed, errors };
+      }
+      errors.push({ mirror: m.id, url: m.url, error: 'invalid_manifest_schema' });
+    } catch (parseErr) {
+      errors.push({ mirror: m.id, url: m.url, error: `invalid_json: ${parseErr?.message || parseErr}` });
+    }
+    return { ok: false, errors, error: 'Failed to parse custom update manifest' };
+  }
+
+  const proxyInfo = await resolveUpdateCurlProxyAsync();
+  const ac = new AbortController();
+  const probeManifestMirror = async (m) => {
+    if (!isAllowedUpdateUrl(m.url, { allowLoopbackOrigin })) {
+      errors.push({ mirror: m.id, url: m.url, error: 'blocked_untrusted_manifest_url' });
+      return null;
+    }
+    const res = await fetchTextWithProxyFallback(withManifestCacheBust(m.url), {
+      timeoutSec: 6,
+      maxBytes: 256 * 1024,
+      signal: ac.signal,
+      proxyInfo
+    });
+    if (!res.ok) {
+      if (!res.aborted) {
+        errors.push({ mirror: m.id, url: m.url, error: res.error || `HTTP ${res.httpStatus || 0}` });
+      }
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(String(res.text).replace(/^\uFEFF/, ''));
+      if (parsed && typeof parsed === 'object' && typeof parsed.version === 'string' && parsed.coreUpdateBundle) {
+        return { ok: true, allowLoopbackOrigin, source: m.id, manifest: parsed };
+      }
+      errors.push({ mirror: m.id, url: m.url, error: 'invalid_manifest_schema' });
+    } catch (parseErr) {
+      errors.push({ mirror: m.id, url: m.url, error: `invalid_json: ${parseErr?.message || parseErr}` });
+    }
+    return null;
+  };
+
+  try {
+    // 显式传 --mirror 时严格按指定优先级顺序请求（若指定源返回合法新版本或已是最新但无其他更高版本需求，优先尊重 --mirror；若指定源失败或未报新版本则顺延核对备源）
+    if (preferredMirror) {
+      const collected = [];
+      for (const m of candidateMirrors) {
+        const res = await probeManifestMirror(m);
+        if (res) {
+          collected.push(res);
+          if (!currentVersion || isUpdateAvailableVersion(currentVersion, res.manifest.version)) {
+            break;
+          }
+        }
+      }
+      const winner = pickBestManifestResult(collected);
+      if (winner) {
+        return { ...winner, errors };
+      }
+    } else {
+      // 自动模式：并发探测双源；若先返回源已包含更新版本，给慢源最多 800ms 择优窗口避免墙内死等 6s；若先返回源版本 <= 本地版本（可能命中 CDN 旧缓存），完整等待另一源完成再取最高 SemVer 版本
+      const collected = [];
+      let graceTimer = null;
+      const manifestPromises = candidateMirrors.map((m) =>
+        probeManifestMirror(m).then((res) => {
+          if (res) {
+            collected.push(res);
+            if (
+              !graceTimer &&
+              currentVersion &&
+              isUpdateAvailableVersion(currentVersion, res.manifest.version)
+            ) {
+              graceTimer = setTimeout(() => ac.abort(), 800);
+              if (typeof graceTimer.unref === 'function') graceTimer.unref();
+            }
+          }
+          return res;
+        })
+      );
+      await Promise.allSettled(manifestPromises);
+      if (graceTimer) clearTimeout(graceTimer);
+      const winner = pickBestManifestResult(collected);
+      if (winner) {
+        ac.abort();
+        return { ...winner, errors };
+      }
+    }
+
+    const ghFallback = await resolveGithubLatestTagFallback({
+      timeoutSec: 6,
+      proxyInfo,
+      redirectUrlOverride: loopbackCfg?.ghLatestRedirectUrl || null,
+      allowLoopbackOrigin
+    }).catch(() => null);
+    if (ghFallback && ghFallback.ok) {
+      return {
+        ok: true,
+        allowLoopbackOrigin,
+        source: ghFallback.source,
+        manifest: ghFallback.manifest,
+        errors
+      };
+    }
+    if (ghFallback && ghFallback.error && !ghFallback.aborted) {
+      errors.push({ mirror: 'github-releases-redirect', error: ghFallback.error });
+    }
+    return { ok: false, errors, error: 'Failed to fetch update manifest from all official sources' };
+  } finally {
+    ac.abort();
+  }
+}
+
+function inspectZipEntriesSafe(zipPath) {
+  if (process.platform === 'win32') {
+    const cfgTmp = path.join(os.tmpdir(), `ag-ziplist-cfg-${process.pid}-${Date.now()}.json`);
+    try {
+      fs.writeFileSync(cfgTmp, JSON.stringify({ zip: path.resolve(zipPath) }), 'utf8');
+      const psScript = [
+        '$ErrorActionPreference = "Stop"',
+        'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+        `$cfg = Get-Content -LiteralPath '${cfgTmp.replace(/'/g, "''")}' -Raw -Encoding UTF8 | ConvertFrom-Json`,
+        '$zr = [System.IO.Compression.ZipFile]::OpenRead([string]$cfg.zip)',
+        '$names = New-Object System.Collections.Generic.List[string]',
+        'try { foreach ($e in $zr.Entries) { $names.Add([string]$e.FullName) } } finally { $zr.Dispose() }',
+        '$names | ConvertTo-Json -Compress'
+      ].join('\n');
+      const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
+        encoding: 'utf8',
+        windowsHide: true,
+        maxBuffer: 5 * 1024 * 1024
+      });
+      if (r.status !== 0) return { ok: false, reason: 'zip_open_failed', error: (r.stderr || r.stdout || '').trim().slice(0, 240) };
+      const parsed = JSON.parse(String(r.stdout || '[]').trim() || '[]');
+      const entries = Array.isArray(parsed) ? parsed : [parsed];
+      for (const entry of entries) {
+        const norm = String(entry || '');
+        if (!norm || norm.includes('\0') || norm.startsWith('/') || norm.startsWith('\\') || /^[a-zA-Z]:/.test(norm)) {
+          return { ok: false, reason: 'unsafe_zip_entry_path', entry: norm };
+        }
+        const parts = norm.split(/[\\/]+/);
+        if (parts.some((p) => p === '..')) {
+          return { ok: false, reason: 'zip_slip_traversal_detected', entry: norm };
+        }
+      }
+      return { ok: true, count: entries.length };
+    } catch (err) {
+      return { ok: false, reason: 'zip_inspect_error', error: String(err?.message || err) };
+    } finally {
+      try {
+        if (fs.existsSync(cfgTmp)) fs.unlinkSync(cfgTmp);
+      } catch {}
+    }
+  }
+
+  const r = spawnSync('unzip', ['-Z1', zipPath], { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
+  if (r.status !== 0) return { ok: false, reason: 'zip_list_failed', error: (r.stderr || '').trim().slice(0, 240) };
+  const entries = String(r.stdout || '').split(/\r?\n/).filter(Boolean);
+  for (const entry of entries) {
+    if (entry.includes('\0') || entry.startsWith('/') || entry.startsWith('\\') || /^[a-zA-Z]:/.test(entry)) {
+      return { ok: false, reason: 'unsafe_zip_entry_path', entry };
+    }
+    const parts = entry.split(/[\\/]+/);
+    if (parts.some((p) => p === '..')) {
+      return { ok: false, reason: 'zip_slip_traversal_detected', entry };
+    }
+  }
+  return { ok: true, count: entries.length };
+}
+
+function inspectExtractedTreeSafe(rootDir) {
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const full = path.join(dir, name);
+      const st = fs.lstatSync(full);
+      if (st.isSymbolicLink()) {
+        return { ok: false, reason: 'symlink_detected_in_archive', entry: path.relative(rootDir, full) };
+      }
+      if (st.isDirectory()) {
+        const sub = walk(full);
+        if (!sub.ok) return sub;
+      }
+    }
+    return { ok: true };
+  };
+  try {
+    if (!fs.existsSync(rootDir)) return { ok: false, reason: 'extracted_dir_missing' };
+    return walk(rootDir);
+  } catch (err) {
+    return { ok: false, reason: 'extracted_tree_scan_error', error: String(err?.message || err) };
+  }
+}
+
+function locateStagedBundleRoot(unpackedDir) {
+  const isRoot = (dir) =>
+    fs.existsSync(path.join(dir, 'install.mjs')) &&
+    fs.existsSync(path.join(dir, 'core', 'manifest.json')) &&
+    fs.existsSync(path.join(dir, 'core', 'daemon.mjs'));
+  if (isRoot(unpackedDir)) return unpackedDir;
+  for (const child of fs.readdirSync(unpackedDir, { withFileTypes: true })) {
+    if (!child.isDirectory()) continue;
+    const candidate = path.join(unpackedDir, child.name);
+    if (isRoot(candidate)) return candidate;
+  }
+  return null;
+}
+
+function semverSatisfiesMin(currentVer, minVer) {
+  const cur = extractBaseSemverTuple(currentVer);
+  const min = extractBaseSemverTuple(minVer);
+  if (!cur || !min) return true;
+  return compareSemverTuples(cur, min) >= 0;
+}
+
+const INSIDERS_TIMESTAMP_VER_RE = /^1\.0\.(20\d{12})(?:\.\d+)?(?:[-+].*)?$/;
+const DEFAULT_MIN_INSIDERS_BUILD = '20261101000000';
+
+function normalizeInsidersBuildFloor(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  return /^\d{14}$/.test(s) ? s : null;
+}
+
+function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null, channel = null) {
+  if (!minVer || !hostVer) return true;
+  const raw = String(hostVer).trim();
+  if (!raw) return true;
+  const insidersMatch = raw.match(INSIDERS_TIMESTAMP_VER_RE);
+  if (insidersMatch) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return insidersMatch[1] >= floor;
+  }
+  // Fail-open for unrecognized non-semver Insiders version schemes instead of comparing against Stable semver floor
+  if (channel === 'insiders' && !/^(?:[2-9]|\d{2,})\.\d+/.test(raw)) {
+    return true;
+  }
+  return semverSatisfiesMin(raw, minVer);
+}
+
+function evaluateHostAppCompatibility({
+  channel = 'auto',
+  channelVersions = null,
+  activeChannels = [],
+  fallbackVersion = null,
+  minAntigravityVersion = null,
+  minInsidersBuild = null
+} = {}) {
+  const normChannel = channel === 'stable' || channel === 'insiders' ? channel : 'auto';
+  const versions = channelVersions && typeof channelVersions === 'object' ? channelVersions : {};
+  const checkSingle = (ch, ver) => ({
+    channel: ch,
+    version: ver || null,
+    compatible: isHostAppVersionCompatible(ver, minAntigravityVersion, minInsidersBuild, ch)
+  });
+
+  if (normChannel === 'stable' || normChannel === 'insiders') {
+    const explicitVer = versions[normChannel] || null;
+    if (explicitVer) return checkSingle(normChannel, explicitVer);
+    const hasProbe = Object.prototype.hasOwnProperty.call(versions, normChannel);
+    return checkSingle(normChannel, hasProbe ? null : fallbackVersion);
+  }
+
+  const installed = ['stable', 'insiders'].filter((ch) => Boolean(versions[ch]));
+  if (installed.length === 0) {
+    return checkSingle('auto', fallbackVersion);
+  }
+  const activeSet = new Set(Array.isArray(activeChannels) ? activeChannels : []);
+  const running = installed.filter((ch) => activeSet.has(ch));
+  const targetChannels = running.length > 0 ? running : installed;
+  const checks = targetChannels.map((ch) => checkSingle(ch, versions[ch]));
+  // Shared core/ must be safe for all targeted channels (all running channels, or all installed channels when idle)
+  return checks.find((c) => !c.compatible) || checks[0];
+}
+
+function formatHostIncompatibleError(version, minAntigravityVersion, minInsidersBuild = null, targetVersion = null) {
+  const raw = String(version || '').trim();
+  const suffix = targetVersion ? ` for v${targetVersion}` : '';
+  if (INSIDERS_TIMESTAMP_VER_RE.test(raw)) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return `Antigravity Insiders build >= ${floor} required${suffix} (current: ${raw})`;
+  }
+  return `Antigravity >= ${minAntigravityVersion} required${suffix} (current: ${raw || 'unknown'})`;
+}
+
+function resolveEffectiveUpdateChannel(targetDir) {
+  const explicit = getArg('--channel', null);
+  if (explicit === 'stable' || explicit === 'insiders' || explicit === 'auto') return explicit;
+  try {
+    const cfgPath = path.join(targetDir, 'user', 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (cfg?.channel === 'stable' || cfg?.channel === 'insiders' || cfg?.channel === 'auto') {
+        return cfg.channel;
+      }
+    }
+  } catch {}
+  return 'auto';
+}
+
+function isUpgradeLockPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  let exists = false;
+  try {
+    process.kill(pid, 0);
+    exists = true;
+  } catch (err) {
+    if (err && err.code === 'EPERM') exists = true;
+  }
+  if (!exists) return false;
+  if (process.platform === 'win32') {
+    try {
+      const r = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 4000
+      });
+      if (r.status === 0) {
+        return String(r.stdout || '').toLowerCase().includes('node.exe');
+      }
+    } catch {}
+  }
+  return true;
+}
+
+function acquireUpgradeLock(targetDir) {
+  const cacheDir = path.join(targetDir, '.cache');
+  const lockPath = path.join(cacheDir, 'upgrade.lock');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const startedAt = new Date().toISOString();
+  const buildPayload = (phase) => `${JSON.stringify({ pid: process.pid, phase, startedAt })}\n`;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx');
+      try {
+        fs.writeFileSync(fd, buildPayload('download'), 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      let released = false;
+      const setPhase = (nextPhase) => {
+        if (released) return;
+        const tmpLock = `${lockPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        try {
+          fs.writeFileSync(tmpLock, buildPayload(nextPhase), 'utf8');
+          atomicRenameWithWinRetrySync(tmpLock, lockPath);
+        } catch {
+          try {
+            if (fs.existsSync(tmpLock)) fs.unlinkSync(tmpLock);
+          } catch {}
+        }
+      };
+      const release = () => {
+        if (released) return;
+        released = true;
+        try {
+          if (!fs.existsSync(lockPath)) return;
+          const raw = fs.readFileSync(lockPath, 'utf8');
+          const parsed = JSON.parse(raw);
+          if (Number(parsed?.pid) === process.pid) {
+            fs.unlinkSync(lockPath);
+          }
+        } catch {}
+      };
+      return { ok: true, lockPath, setPhase, release };
+    } catch (err) {
+      if (!err || err.code !== 'EEXIST') {
+        return { ok: false, error: `Failed to acquire upgrade lock: ${err?.message || err}` };
+      }
+      let holderPid = 0;
+      let holderStartedAt = null;
+      let stale = false;
+      try {
+        const st = fs.statSync(lockPath);
+        const ageMs = Date.now() - st.mtimeMs;
+        try {
+          const parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+          holderPid = Number(parsed?.pid) || 0;
+          holderStartedAt = typeof parsed?.startedAt === 'string' ? parsed.startedAt : null;
+        } catch {
+          holderPid = 0;
+        }
+        if (holderPid > 0) {
+          const alive = isUpgradeLockPidAlive(holderPid);
+          stale = !alive || ageMs > 15 * 60 * 1000;
+        } else {
+          stale = ageMs > 10000;
+        }
+      } catch {
+        stale = true;
+      }
+      if (!stale || attempt > 0) {
+        return {
+          ok: false,
+          pid: holderPid || null,
+          startedAt: holderStartedAt,
+          error: holderPid
+            ? `Another upgrade process is already running (PID ${holderPid})`
+            : 'Another upgrade process is already running'
+        };
+      }
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {}
+    }
+  }
+  return { ok: false, error: 'Another upgrade process is already running' };
+}
+
+async function runUpgrade() {
+  const checkOnly = hasFlag('--check') || hasFlag('--dry-run');
+  const force = hasFlag('--force');
+  const requestedVersion = getArg('--version', null);
+  const preferredMirror = getArg('--mirror', null);
+  const manifestUrlOverride = getArg('--manifest-url', null);
+  const defaultTarget = resolveGlobalInstallDir();
+  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const isCustomSandboxTarget =
+    hasFlag('--target-dir') && !isSameTargetPath(targetDir, defaultTarget) && !hasFlag('--register-service');
+
+  const currentManifest = readInstalledCoreManifest(targetDir);
+  if (!currentManifest || !currentManifest.version) {
+    console.error(`[ERROR] No valid installation found at ${targetDir} (missing core/manifest.json). Run "node install.mjs install" first.`);
+    process.exit(1);
+  }
+  const fromVersion = String(currentManifest.version);
+  const preUpgradeManifestPath = path.join(targetDir, 'core', 'manifest.json');
+  const preUpgradeManifestSha = fs.existsSync(preUpgradeManifestPath) ? sha256File(preUpgradeManifestPath) : null;
+  const existingCache = readUpdateCheckCache(targetDir) || {};
+
+  const remote = await fetchRemoteUpdateMetadata({
+    manifestUrlOverride,
+    requestedVersion,
+    preferredMirror,
+    currentVersion: fromVersion,
+    targetDir
+  });
+  if (!remote.ok || !remote.manifest) {
+    console.error(JSON.stringify({ ok: false, currentVersion: fromVersion, error: remote.error, errors: remote.errors || [] }, null, 2));
+    process.exit(1);
+  }
+
+  const remoteManifest = remote.manifest;
+  if (
+    remoteManifest.name &&
+    currentManifest.name &&
+    String(remoteManifest.name).trim() !== String(currentManifest.name).trim()
+  ) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          step: 'package_mismatch',
+          expectedName: currentManifest.name,
+          actualName: remoteManifest.name,
+          error: `Remote update package name mismatch: expected "${currentManifest.name}", got "${remoteManifest.name}"`
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+  const toVersion = String(remoteManifest.version || '').replace(/^v/i, '');
+  const MIN_HOT_UPGRADE_TARGET_VERSION = '6.0.7';
+  if (requestedVersion && !semverSatisfiesMin(toVersion, MIN_HOT_UPGRADE_TARGET_VERSION) && !force) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          step: 'downgrade_unsupported',
+          requestedVersion: toVersion,
+          minSupportedTargetVersion: MIN_HOT_UPGRADE_TARGET_VERSION,
+          error: `Target v${toVersion} predates two-phase hot upgrade (< v${MIN_HOT_UPGRADE_TARGET_VERSION}). Use "node install.mjs rollback" or full repository "install" instead.`
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+  const semverNewer = isUpdateAvailableVersion(fromVersion, toVersion);
+  const requiredMinAgVersion =
+    typeof remoteManifest.minAntigravityVersion === 'string' && remoteManifest.minAntigravityVersion.trim()
+      ? remoteManifest.minAntigravityVersion.trim()
+      : null;
+  const requiredMinInsidersBuild = normalizeInsidersBuildFloor(remoteManifest.minInsidersBuild);
+  const requiredMinNodeVersion =
+    typeof remoteManifest.minNodeVersion === 'string' && remoteManifest.minNodeVersion.trim()
+      ? remoteManifest.minNodeVersion.trim()
+      : '22.0.0';
+
+  const effectiveChannel = resolveEffectiveUpdateChannel(targetDir);
+  const hostEnv = requiredMinAgVersion || !checkOnly ? await detectEnvironment(effectiveChannel) : null;
+  const activeHostChannels = Array.isArray(hostEnv?.runningProcesses)
+    ? hostEnv.runningProcesses.map((p) => p.channel)
+    : [];
+  const hostEval = evaluateHostAppCompatibility({
+    channel: effectiveChannel,
+    channelVersions: hostEnv?.channelVersions || null,
+    activeChannels: activeHostChannels,
+    fallbackVersion: hostEnv?.appVersion || null,
+    minAntigravityVersion: requiredMinAgVersion,
+    minInsidersBuild: requiredMinInsidersBuild
+  });
+  const hostAppVersion = hostEval.version;
+  const hostVersionCompatible = hostEval.compatible;
+  const nodeVersionCompatible = semverSatisfiesMin(process.versions.node, requiredMinNodeVersion);
+  const incompatibleHost = Boolean(semverNewer && !hostVersionCompatible);
+  const incompatibleNode = Boolean(semverNewer && !nodeVersionCompatible);
+  const updateAvailable = Boolean(semverNewer && hostVersionCompatible && nodeVersionCompatible);
+
+  const candidateReleaseUrl = remoteManifest.fullReleaseUrl || `${GITHUB_REPO_URL}/releases/tag/v${toVersion}`;
+  const releaseUrl = isAllowedUpdateUrl(candidateReleaseUrl, { allowLoopbackOrigin: remote.allowLoopbackOrigin })
+    ? candidateReleaseUrl
+    : `${GITHUB_REPO_URL}/releases/tag/v${toVersion}`;
+
+  const preUpgradeCacheSnapshot = {
+    checkedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    source: remote.source,
+    currentVersion: fromVersion,
+    latestVersion: toVersion,
+    updateAvailable,
+    minAntigravityVersion: requiredMinAgVersion,
+    ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
+    minNodeVersion: requiredMinNodeVersion,
+    hostAppVersion,
+    incompatibleHost,
+    incompatibleNode,
+    dismissedVersion: checkOnly || !updateAvailable ? null : existingCache.dismissedVersion || null,
+    changelog: Array.isArray(remoteManifest.changelog) ? remoteManifest.changelog : [],
+    bundleBytes: Number(remoteManifest.coreUpdateBundle?.bytes || 0) || null,
+    releaseUrl
+  };
+  writeUpdateCheckCache(targetDir, preUpgradeCacheSnapshot);
+
+  if (checkOnly) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          checkOnly: true,
+          targetDir,
+          channel: effectiveChannel,
+          currentVersion: fromVersion,
+          latestVersion: toVersion,
+          updateAvailable,
+          incompatibleHost,
+          incompatibleNode,
+          hostAppVersion,
+          minAntigravityVersion: requiredMinAgVersion,
+          ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
+          minNodeVersion: requiredMinNodeVersion,
+          upgraded: false,
+          source: remote.source,
+          changelog: remoteManifest.changelog || [],
+          releaseUrl
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  if ((semverNewer || requestedVersion || force) && !hostVersionCompatible && !force) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          step: 'antigravity_version',
+          currentVersion: fromVersion,
+          latestVersion: toVersion,
+          hostAppVersion,
+          minAntigravityVersion: requiredMinAgVersion,
+          ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
+          error: formatHostIncompatibleError(hostAppVersion, requiredMinAgVersion, requiredMinInsidersBuild, toVersion)
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
+  if ((semverNewer || requestedVersion || force) && !nodeVersionCompatible && !force) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          step: 'node_version',
+          currentVersion: fromVersion,
+          latestVersion: toVersion,
+          minNodeVersion: requiredMinNodeVersion,
+          error: `Node.js >= ${requiredMinNodeVersion} required for v${toVersion} (current: ${process.versions.node})`
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
+  if (!updateAvailable && !force && !requestedVersion) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          checkOnly: false,
+          targetDir,
+          currentVersion: fromVersion,
+          latestVersion: toVersion,
+          updateAvailable: false,
+          hostAppVersion,
+          minAntigravityVersion: requiredMinAgVersion,
+          upgraded: false,
+          source: remote.source,
+          changelog: remoteManifest.changelog || [],
+          releaseUrl
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  const candidateBundles = [];
+  for (const b of [remoteManifest.coreUpdateBundle, remoteManifest.fullBundle]) {
+    if (!b || !Array.isArray(b.mirrors) || b.mirrors.length === 0) continue;
+    if (candidateBundles.some((x) => x.filename && b.filename && x.filename === b.filename)) continue;
+    const trusted = b.mirrors.filter(
+      (m) => m && m.url && isAllowedUpdateUrl(m.url, { allowLoopbackOrigin: remote.allowLoopbackOrigin })
+    );
+    if (trusted.length > 0) {
+      candidateBundles.push({ spec: b, trustedMirrors: trusted });
+    }
+  }
+  if (candidateBundles.length === 0) {
+    const rawMirrors = [
+      ...(remoteManifest.coreUpdateBundle?.mirrors || []),
+      ...(remoteManifest.fullBundle?.mirrors || [])
+    ];
+    if (rawMirrors.length === 0) {
+      console.error('[ERROR] Remote manifest has no downloadable update bundle mirrors.');
+      process.exit(1);
+    }
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          error: 'No trusted update bundle URL matched official domain whitelist',
+          rejectedUrls: rawMirrors.map((m) => m?.url).filter(Boolean)
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
+  const lock = acquireUpgradeLock(targetDir);
+  if (!lock.ok) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          step: 'lock',
+          error: lock.error,
+          ...(lock.pid ? { holderPid: lock.pid } : {}),
+          ...(lock.startedAt ? { holderStartedAt: lock.startedAt } : {})
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+  const releaseLockOnce = () => {
+    lock.release();
+  };
+  process.once('exit', releaseLockOnce);
+
+  const stagingRoot = path.join(targetDir, '.cache', 'staging', `upgrade-v${toVersion}-${process.pid}-${Date.now()}`);
+  const unpackedDir = path.join(stagingRoot, 'unpacked');
+  const cleanupStaging = () => {
+    try {
+      fs.rmSync(stagingRoot, { recursive: true, force: true });
+    } catch {}
+  };
+
+  let backupInstallScriptPath = null;
+  const restoreInstallScriptBackup = () => {
+    if (backupInstallScriptPath && fs.existsSync(backupInstallScriptPath)) {
+      try {
+        fs.copyFileSync(backupInstallScriptPath, path.join(targetDir, 'install.mjs'));
+      } catch {}
+    }
+  };
+
+  const writeLastUpgradeResult = (payload) => {
+    const cacheDir = path.join(targetDir, '.cache');
+    const resultPath = path.join(cacheDir, 'last-upgrade-result.json');
+    const tmpPath = `${resultPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+      atomicRenameWithWinRetrySync(tmpPath, resultPath);
+    } catch {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {}
+    }
+  };
+
+  let winDaemonStopped = false;
+  const restoreWindowsDaemonIfNeeded = () => {
+    if (!winDaemonStopped || isCustomSandboxTarget || process.platform !== 'win32') return;
+    winDaemonStopped = false;
+    const realDaemon = path.join(targetDir, 'core', 'daemon.mjs');
+    const wrapperDaemon = path.join(os.homedir(), '.gemini', 'antigravity', 'scripts', 'antigravity-font-daemon.mjs');
+    let restartedViaTask = false;
+    try {
+      const r = spawnSync('schtasks', ['/Run', '/TN', 'AntigravityThemeDaemon'], {
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      restartedViaTask = r.status === 0;
+    } catch {}
+    if (!restartedViaTask) {
+      try {
+        const entryScript = fs.existsSync(wrapperDaemon) ? wrapperDaemon : realDaemon;
+        if (fs.existsSync(entryScript)) {
+          const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', entryScript], {
+            cwd: os.homedir(),
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true
+          });
+          child.unref();
+        }
+      } catch {}
+    }
+  };
+
+  const extractHandoffStderrSummary = (rawStderr) => {
+    const text = String(rawStderr || '').trim();
+    if (!text) return '';
+    const lastBrace = text.lastIndexOf('}');
+    if (lastBrace >= 0) {
+      let openPos = text.lastIndexOf('\n{', lastBrace);
+      openPos = openPos >= 0 ? openPos + 1 : text.startsWith('{') ? 0 : -1;
+      if (openPos >= 0) {
+        try {
+          const parsed = JSON.parse(text.slice(openPos, lastBrace + 1));
+          const jsonMsg =
+            (typeof parsed?.error === 'string' && parsed.error.trim()) ||
+            (typeof parsed?.reason === 'string' && parsed.reason.trim()) ||
+            '';
+          if (jsonMsg) return jsonMsg;
+        } catch {}
+      }
+    }
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (/^(?:\[ERROR\]|[A-Za-z]*Error(?:\s*\[[A-Z0-9_]+\])?:)/.test(lines[i])) return lines[i];
+    }
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (
+        !/^at\s+/.test(lines[i]) &&
+        !/^Node\.js\s+v\d/i.test(lines[i]) &&
+        lines[i] !== '^' &&
+        !/^[{}[\],]+$/.test(lines[i])
+      ) {
+        return lines[i];
+      }
+    }
+    return lines[lines.length - 1] || '';
+  };
+
+  let handoffAttempted = false;
+  let wrotePostUpgradeCache = false;
+  const rollbackCoreAndInstallScriptIfModified = () => {
+    restoreInstallScriptBackup();
+    if (!handoffAttempted) return true;
+    let rollbackOk = false;
+    try {
+      const postIntegrityNow = verifyCoreIntegrity(targetDir);
+      const installedNow = readInstalledCoreManifest(targetDir)?.version || null;
+      const postManifestSha = fs.existsSync(preUpgradeManifestPath) ? sha256File(preUpgradeManifestPath) : null;
+      const coreWasModified =
+        !postIntegrityNow.ok ||
+        installedNow !== fromVersion ||
+        (preUpgradeManifestSha && postManifestSha !== preUpgradeManifestSha);
+      if (!coreWasModified) return true;
+      const rbTarget = path.join(targetDir, 'install.mjs');
+      const rbArgs = [rbTarget, 'rollback', '--target-dir', targetDir];
+      if (!isCustomSandboxTarget) {
+        rbArgs.push('--register-service', '--skip-service-restart');
+      }
+      const rbRes = spawnSync(process.execPath, rbArgs, { encoding: 'utf8', windowsHide: true });
+      rollbackOk = rbRes.status === 0;
+    } catch {}
+    return rollbackOk;
+  };
+  try {
+    fs.mkdirSync(stagingRoot, { recursive: true });
+    const failPreHandoff = (step, errorMsg, extra = {}) => {
+      writeLastUpgradeResult({
+        ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        ok: false,
+        fromVersion,
+        attemptedVersion: toVersion,
+        rolledBack: false,
+        error: String(errorMsg || step).slice(0, 180)
+      });
+      cleanupStaging();
+      releaseLockOnce();
+      console.error(JSON.stringify({ ok: false, step, error: errorMsg, ...extra }, null, 2));
+      process.exit(1);
+    };
+
+    let dlRes = null;
+    const bundleFailures = [];
+    for (let bIdx = 0; bIdx < candidateBundles.length; bIdx++) {
+      const { spec: bundleSpec, trustedMirrors } = candidateBundles[bIdx];
+      const downloadAssetSpec = {
+        id: bIdx === 0 ? `core-update-v${toVersion}` : `full-bundle-v${toVersion}`,
+        filename: bundleSpec.filename || `core-update-v${toVersion}.zip`,
+        url: trustedMirrors[0].url,
+        mirrors: trustedMirrors,
+        kind: 'zip',
+        minBytes: 32 * 1024,
+        sha256: bundleSpec.sha256 || null,
+        timeoutSec: 60
+      };
+      const curDl = await downloadFontAsset(downloadAssetSpec, stagingRoot, {
+        force: true,
+        preferredMirror
+      });
+      if (curDl.ok && curDl.filePath) {
+        dlRes = curDl;
+        break;
+      }
+      bundleFailures.push(curDl);
+      if (bIdx + 1 < candidateBundles.length) {
+        console.error(
+          `[Upgrade] Primary bundle "${downloadAssetSpec.filename}" failed verification, falling back to verified full bundle...`
+        );
+      }
+    }
+    if (!dlRes || !dlRes.ok || !dlRes.filePath) {
+      const lastFailure = bundleFailures[bundleFailures.length - 1] || {};
+      const attemptReasons = (bundleFailures[0]?.attempts || lastFailure.attempts || [])
+        .map((a) => `${a.mirror || 'mirror'}: ${a.reason || a.error || 'failed'}`)
+        .join(', ');
+      const dlErrMsg = attemptReasons
+        ? `Failed to download verified update package (${attemptReasons})`
+        : 'Failed to download verified update package';
+      failPreHandoff('download', dlErrMsg, {
+        details: bundleFailures.length === 1 ? bundleFailures[0] : bundleFailures
+      });
+    }
+
+    const zipCheck = inspectZipEntriesSafe(dlRes.filePath);
+    if (!zipCheck.ok) {
+      failPreHandoff('zip_security_check', zipCheck.error || zipCheck.reason || 'Unsafe zip archive', zipCheck);
+    }
+
+    const extractRes = extractZipArchive(dlRes.filePath, unpackedDir);
+    if (!extractRes.ok) {
+      failPreHandoff('extract', extractRes.error || 'Failed to extract update archive', extractRes);
+    }
+
+    const treeCheck = inspectExtractedTreeSafe(unpackedDir);
+    if (!treeCheck.ok) {
+      failPreHandoff('extracted_tree_security_check', treeCheck.error || treeCheck.reason || 'Unsafe extracted tree', treeCheck);
+    }
+
+    const stagedRoot = locateStagedBundleRoot(unpackedDir);
+    if (!stagedRoot) {
+      failPreHandoff('locate_bundle', 'Extracted archive does not contain install.mjs + core/');
+    }
+
+    const stagedIntegrity = verifyCoreIntegrity(stagedRoot);
+    const stagedManifest = readInstalledCoreManifest(stagedRoot);
+    if (!stagedIntegrity.ok || !stagedManifest || !stagedManifest.name) {
+      failPreHandoff('staged_integrity', 'Staged package failed core manifest SHA-256 verification', { stagedIntegrity });
+    }
+    if (
+      currentManifest.name &&
+      String(stagedManifest.name).trim() !== String(currentManifest.name).trim()
+    ) {
+      failPreHandoff(
+        'package_mismatch',
+        `Staged update package name mismatch: expected "${currentManifest.name}", got "${stagedManifest.name}"`,
+        { expectedName: currentManifest.name, actualName: stagedManifest.name }
+      );
+    }
+    if (String(stagedManifest.version).replace(/^v/i, '') !== toVersion) {
+      failPreHandoff(
+        'version_mismatch',
+        `Staged package version mismatch: expected "${toVersion}", got "${stagedManifest.version}"`,
+        { expected: toVersion, actual: stagedManifest.version }
+      );
+    }
+    if (!semverSatisfiesMin(process.versions.node, stagedManifest.minNodeVersion || '22.0.0') && !force) {
+      cleanupStaging();
+      console.error(
+        JSON.stringify(
+          {
+            ok: false,
+            step: 'node_version',
+            error: `Node.js >= ${stagedManifest.minNodeVersion} required for v${toVersion} (current: ${process.versions.node})`
+          },
+          null,
+          2
+        )
+      );
+      process.exit(1);
+    }
+
+    const stagedMinAgVersion =
+      typeof stagedManifest.minAntigravityVersion === 'string' && stagedManifest.minAntigravityVersion.trim()
+        ? stagedManifest.minAntigravityVersion.trim()
+        : requiredMinAgVersion;
+    const stagedMinInsidersBuild =
+      normalizeInsidersBuildFloor(stagedManifest.minInsidersBuild) || requiredMinInsidersBuild;
+    const stagedHostEval = evaluateHostAppCompatibility({
+      channel: effectiveChannel,
+      channelVersions: hostEnv?.channelVersions || null,
+      activeChannels: activeHostChannels,
+      fallbackVersion: hostAppVersion,
+      minAntigravityVersion: stagedMinAgVersion,
+      minInsidersBuild: stagedMinInsidersBuild
+    });
+    if (!stagedHostEval.compatible && !force) {
+      cleanupStaging();
+      console.error(
+        JSON.stringify(
+          {
+            ok: false,
+            step: 'antigravity_version',
+            hostAppVersion: stagedHostEval.version,
+            minAntigravityVersion: stagedMinAgVersion,
+            ...(stagedMinInsidersBuild ? { minInsidersBuild: stagedMinInsidersBuild } : {}),
+            error: formatHostIncompatibleError(
+              stagedHostEval.version,
+              stagedMinAgVersion,
+              stagedMinInsidersBuild,
+              toVersion
+            )
+          },
+          null,
+          2
+        )
+      );
+      process.exit(1);
+    }
+
+    let patchEnabledExpected = true;
+    try {
+      const userCfgPath = path.join(targetDir, 'user', 'config.json');
+      if (fs.existsSync(userCfgPath)) {
+        const userCfgBefore = JSON.parse(fs.readFileSync(userCfgPath, 'utf8'));
+        patchEnabledExpected = userCfgBefore?.enabled !== false;
+      }
+    } catch {}
+
+    let preUpgradeLiveReachable = false;
+    if (!isCustomSandboxTarget) {
+      const preEnv = hostEnv || (await detectEnvironment('auto'));
+      const preLive = await inspectLiveWindow(preEnv);
+      preUpgradeLiveReachable = Boolean(preLive.reachable);
+    }
+
+    const currentInstallScript = path.join(targetDir, 'install.mjs');
+    if (fs.existsSync(currentInstallScript)) {
+      const backupsDir = path.join(targetDir, 'backups');
+      fs.mkdirSync(backupsDir, { recursive: true });
+      backupInstallScriptPath = path.join(backupsDir, 'install.mjs.prev');
+      fs.copyFileSync(currentInstallScript, backupInstallScriptPath);
+    }
+
+    // 进入本地替换提交阶段：通知守护进程看门狗严禁中途 SIGKILL，同时挂起旧守护进程 2.5s sync 抢注与 Win32 PT5M 保活抢锁
+    lock.setPhase?.('commit');
+
+    // 仅 Windows 提前停守护进程释放 NTFS 文件锁；macOS(launchd)/Linux(systemd) 依托 upgrade.lock 暂停旧守护重注，待阶段 C 再原子重启服务
+    if (!isCustomSandboxTarget && process.platform === 'win32') {
+      winDaemonStopped = true;
+      stopRunningDaemonProcesses();
+    }
+
+    // 阶段 A（Bootstrap Handoff）：由暂存区新版 install.mjs 替换 core/ 并执行 --once 单次重注，暂不重启后台服务（防止提前杀死父守护进程）
+    const handoffArgs = [path.join(stagedRoot, 'install.mjs'), 'install', '--target-dir', targetDir];
+    if (!isCustomSandboxTarget) {
+      handoffArgs.push('--register-service', '--skip-service-restart');
+    }
+    handoffAttempted = true;
+    const handoffRes = spawnSync(process.execPath, handoffArgs, {
+      cwd: stagedRoot,
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 10 * 1024 * 1024
+    });
+
+    // 阶段 B：校验磁盘 core/ SHA-256 与全部已打开实机宿主页真实注入版本号（仅当阶段 A 正常完成时执行实机验活，防止阶段 A 自身报错被掩盖为版本未推进）
+    const postIntegrity = verifyCoreIntegrity(targetDir);
+    let postLiveOk = true;
+    let postLiveReport = null;
+    let postLiveReason = null;
+    if (!isCustomSandboxTarget && preUpgradeLiveReachable && handoffRes.status === 0 && postIntegrity.ok) {
+      const postEnv = await detectEnvironment('auto');
+      postLiveReport = await inspectLiveWindow(postEnv);
+      if (!postLiveReport.reachable) {
+        postLiveOk = false;
+        postLiveReason = 'Live Antigravity CDP window became unreachable after staging';
+      } else {
+        const pagesToVerify =
+          Array.isArray(postLiveReport.hostPages) && postLiveReport.hostPages.length > 0
+            ? postLiveReport.hostPages
+            : postLiveReport.state
+              ? [{ targetId: postLiveReport.targetId, title: postLiveReport.title, state: postLiveReport.state }]
+              : [];
+        const escapedLiveTargetVer = toVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const exactLiveVerRe = new RegExp(`-v${escapedLiveTargetVer}(?:-en)?-(?:stable|insiders)-[0-9a-f]{8}(?:-disabled)?$`, 'i');
+        for (const hp of pagesToVerify) {
+          const liveVer = String(hp.state?.version || '');
+          const hasTargetVer = exactLiveVerRe.test(liveVer);
+          if (!hasTargetVer) {
+            postLiveOk = false;
+            postLiveReason = `Live window (${hp.targetId || 'page'}) runtime did not advance to v${toVersion} (reported: ${liveVer || 'none'})`;
+            break;
+          }
+          if (patchEnabledExpected) {
+            if (!hp.state?.hasStyle || liveVer.endsWith('-disabled')) {
+              postLiveOk = false;
+              postLiveReason = `Live window (${hp.targetId || 'page'}) missing active theme style after upgrade`;
+              break;
+            }
+          } else if (!liveVer.endsWith('-disabled')) {
+            postLiveOk = false;
+            postLiveReason = `Expected disabled runtime marker for v${toVersion} on ${hp.targetId || 'page'} (got: ${liveVer})`;
+            break;
+          }
+        }
+      }
+    }
+
+    if (handoffRes.status !== 0 || !postIntegrity.ok || !postLiveOk) {
+      writeUpdateCheckCache(targetDir, preUpgradeCacheSnapshot);
+      wrotePostUpgradeCache = false;
+      const rollbackOk = rollbackCoreAndInstallScriptIfModified();
+      const handoffSpawnErr = handoffRes.error ? String(handoffRes.error.message || handoffRes.error) : '';
+      const failSummary =
+        postLiveReason ||
+        (handoffRes.status !== 0 ? extractHandoffStderrSummary(handoffRes.stderr) : '') ||
+        handoffSpawnErr ||
+        (!postIntegrity.ok ? 'Post-install core integrity verification failed' : '') ||
+        extractHandoffStderrSummary(handoffRes.stderr) ||
+        `Handoff exited with code ${handoffRes.status}`;
+      writeLastUpgradeResult({
+        ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        ok: false,
+        fromVersion,
+        attemptedVersion: toVersion,
+        rolledBack: rollbackOk,
+        error: String(failSummary).slice(0, 180)
+      });
+      cleanupStaging();
+      releaseLockOnce();
+      restoreWindowsDaemonIfNeeded();
+      console.error(
+        JSON.stringify(
+          {
+            ok: false,
+            upgraded: false,
+            rolledBack: rollbackOk,
+            fromVersion,
+            attemptedVersion: toVersion,
+            error: failSummary,
+            handoffExitCode: handoffRes.status,
+            postIntegrity,
+            postLiveOk,
+            postLiveReport,
+            stderr: String(handoffRes.stderr || '').trim().slice(0, 600)
+          },
+          null,
+          2
+        )
+      );
+      process.exit(1);
+    }
+
+    // 阶段 C：验收全部通过后先切锁至 service_handoff 放行新守护进程启动，落盘完成态缓存，重启系统常驻服务，最后释放升级锁
+    lock.setPhase?.('service_handoff');
+    const upgradedIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    writeUpdateCheckCache(targetDir, {
+      checkedAt: upgradedIso,
+      upgradedAt: upgradedIso,
+      source: dlRes.mirror || remote.source,
+      currentVersion: toVersion,
+      latestVersion: toVersion,
+      updateAvailable: false,
+      minAntigravityVersion: stagedMinAgVersion || null,
+      ...(stagedMinInsidersBuild ? { minInsidersBuild: stagedMinInsidersBuild } : {}),
+      minNodeVersion: stagedManifest.minNodeVersion || requiredMinNodeVersion || null,
+      hostAppVersion,
+      incompatibleHost: false,
+      incompatibleNode: false,
+      dismissedVersion: null,
+      changelog: Array.isArray(remoteManifest.changelog) ? remoteManifest.changelog : [],
+      bundleBytes: dlRes.bytes,
+      releaseUrl
+    });
+    wrotePostUpgradeCache = true;
+
+    let serviceInfo = { skipped: true, reason: 'custom-target-dir' };
+    if (!isCustomSandboxTarget) {
+      const wrapperDaemon = path.join(os.homedir(), '.gemini', 'antigravity', 'scripts', 'antigravity-font-daemon.mjs');
+      serviceInfo = registerSystemService(targetDir, wrapperDaemon);
+      winDaemonStopped = false;
+    }
+
+    const serviceWarning =
+      !isCustomSandboxTarget && serviceInfo && typeof serviceInfo === 'object' ? serviceInfo.taskUpdateWarning || null : null;
+    writeLastUpgradeResult({
+      ts: upgradedIso,
+      ok: true,
+      fromVersion,
+      toVersion,
+      upgradedAt: upgradedIso,
+      ...(serviceWarning ? { warning: serviceWarning } : {})
+    });
+
+    cleanupStaging();
+    releaseLockOnce();
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          upgraded: true,
+          fromVersion,
+          toVersion,
+          targetDir,
+          mirror: dlRes.mirror || remote.source,
+          bundleBytes: dlRes.bytes,
+          coreIntegrity: postIntegrity,
+          serviceInfo,
+          ...(serviceWarning ? { warning: serviceWarning } : {}),
+          userPreserved: true,
+          clientRestarted: false,
+          ...(postLiveReport ? { liveWindow: postLiveReport } : {})
+        },
+        null,
+        2
+      )
+    );
+  } catch (err) {
+    if (wrotePostUpgradeCache) {
+      writeUpdateCheckCache(targetDir, preUpgradeCacheSnapshot);
+    }
+    const rolledBack = rollbackCoreAndInstallScriptIfModified();
+    const errMsg = String(err?.message || err);
+    writeLastUpgradeResult({
+      ts: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      ok: false,
+      fromVersion,
+      attemptedVersion: toVersion,
+      rolledBack,
+      error: errMsg.slice(0, 180)
+    });
+    cleanupStaging();
+    releaseLockOnce();
+    try {
+      restoreWindowsDaemonIfNeeded();
+    } catch {}
+    console.error(JSON.stringify({ ok: false, rolledBack, error: errMsg }, null, 2));
+    process.exit(1);
+  }
+}
+
+let _cachedWinSystemProxy = undefined;
+function detectWindowsSystemProxy() {
+  if (process.platform !== 'win32') return null;
+  if (_cachedWinSystemProxy !== undefined) return _cachedWinSystemProxy;
+  _cachedWinSystemProxy = null;
+  if (hasProcessProxyEnv()) return null;
   try {
     const r = spawnSync(
       'reg',
@@ -3425,30 +7477,7 @@ function detectWindowsSystemProxy() {
       { encoding: 'utf8', windowsHide: true, timeout: 4000 }
     );
     if (r.status !== 0 || !r.stdout) return null;
-    const out = String(r.stdout);
-    const enabledMatch = out.match(/ProxyEnable\s+REG_DWORD\s+0x([0-9a-f]+)/i);
-    if (!enabledMatch || parseInt(enabledMatch[1], 16) !== 1) return null;
-    const serverMatch = out.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/i);
-    if (!serverMatch) return null;
-    const raw = serverMatch[1].trim();
-    if (!raw) return null;
-    let picked = raw;
-    if (raw.includes('=')) {
-      const pairs = raw.split(';').map((s) => s.trim()).filter(Boolean);
-      const map = Object.create(null);
-      for (const p of pairs) {
-        const idx = p.indexOf('=');
-        if (idx > 0) map[p.slice(0, idx).trim().toLowerCase()] = p.slice(idx + 1).trim();
-      }
-      if (map.https) picked = map.https;
-      else if (map.http) picked = map.http;
-      else if (map.socks) picked = map.socks.includes('://') ? map.socks : `socks5h://${map.socks}`;
-      else picked = pairs[0].slice(pairs[0].indexOf('=') + 1).trim();
-    }
-    if (picked && !/^[a-z0-9+.-]+:\/\//i.test(picked)) {
-      picked = `http://${picked}`;
-    }
-    _cachedWinSystemProxy = picked || null;
+    _cachedWinSystemProxy = parseWindowsProxyFromRegStdout(r.stdout);
   } catch {
     _cachedWinSystemProxy = null;
   }
@@ -3619,7 +7648,8 @@ async function downloadFontAsset(
     // Strategy 1: curl / curl.exe（跨平台原生支持 HTTP_PROXY/HTTPS_PROXY，Windows 下自动探测系统注册表代理）
     try {
       const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
-      const winProxy = detectWindowsSystemProxy();
+      const isLoopbackMirror = isLoopbackHttpUrl(mirror.url);
+      const winProxy = isLoopbackMirror ? null : detectWindowsSystemProxy();
       const curlArgs = [
         '-fSL',
         '--retry',
@@ -3631,7 +7661,8 @@ async function downloadFontAsset(
         '--max-time',
         String(timeoutSec)
       ];
-      if (winProxy) curlArgs.push('--proxy', winProxy);
+      if (isLoopbackMirror) curlArgs.push('--noproxy', '*');
+      else if (winProxy) curlArgs.push('--proxy', winProxy);
       curlArgs.push('-o', partPath, mirror.url);
       const r = spawnSync(curlBin, curlArgs, {
         stdio: ['ignore', 'ignore', 'pipe'],
@@ -3889,7 +7920,7 @@ async function downloadFontsBatch({
     results,
     manualFallbackHint:
       failed.length > 0
-        ? `Automatic download failed for ${failed.map((f) => f.filename).join(', ')} (likely terminal network/proxy restriction). Download manually in browser from Cloudflare R2 (${R2_SARASA_SPLIT_URL}), GitHub Release (${GITHUB_SARASA_SPLIT_URL}), or Google Drive (${GOOGLE_DRIVE_URL}), then run: node install.mjs install-fonts --from "<downloaded-folder-or-zip>"`
+        ? `Automatic download failed for ${failed.map((f) => f.filename).join(', ')} (likely terminal network/proxy restriction). In Mainland China (no proxy / slow download), open the Feishu domestic mirror page in browser: ${FEISHU_FONT_MIRROR_URL} (landing page: ${FEISHU_LANDING_URL}) and download the font files to one folder; or use Cloudflare R2 (${R2_SARASA_SPLIT_URL}), GitHub Release (${GITHUB_SARASA_SPLIT_URL}), or Google Drive (${GOOGLE_DRIVE_URL}). Then run: node install.mjs install-fonts --from "<downloaded-folder-or-zip>"`
         : null
   };
 }
@@ -4485,6 +8516,8 @@ async function runUninstall() {
   }
   stopRunningDaemonProcesses();
   removeCdpLaunchers();
+  removeBundledOfficialPlugins();
+  rollbackHostContextUsageIndicatorDefault(targetDir);
   try {
     const cacheDir = path.join(targetDir, '.cache');
     if (fs.existsSync(cacheDir)) fs.rmSync(cacheDir, { recursive: true, force: true });
@@ -4517,15 +8550,27 @@ switch (subcommand) {
     break;
   }
   case 'pack': {
-    const packed = buildDistZip(__dirname);
-    console.log('Packed & verified dist archive:', packed.zipPath, `(verified ${packed.filesVerified} core files)`);
+    const packed = buildDistZip(__dirname, { updateBundleOnly: hasFlag('--update-bundle') });
+    console.log(
+      'Packed & verified dist archive:',
+      packed.zipPath,
+      `| core-update: ${packed.updateZipPath} (${packed.updateBytes}B)`,
+      `| latest.json: ${packed.latestJsonPath}`,
+      `(verified ${packed.filesVerified} core files)`
+    );
     break;
   }
   case 'doctor':
     await runDoctor();
     break;
+  case 'token-analytics':
+    await runTokenAnalyticsStandalone();
+    break;
   case 'install':
     await runInstall();
+    break;
+  case 'upgrade':
+    await runUpgrade();
     break;
   case 'relaunch':
     await runRelaunch();
@@ -4550,17 +8595,19 @@ switch (subcommand) {
     break;
   default:
     console.log(`Usage:
-  node install.mjs install          [--channel auto|stable|insiders] [--preset native|morandi|absolutely|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm] [--sync-user] [--with-launcher]
-  node install.mjs relaunch         [--channel auto|stable|insiders] [--force]
+  node install.mjs install          [--channel auto|stable|insiders] [--preset native|morandi|absolutely|meadow|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm|forest-night] [--sync-user] [--with-launcher] [--app-exe <path>]
+  node install.mjs upgrade          [--check] [--channel auto|stable|insiders] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force]
+  node install.mjs relaunch         [--channel auto|stable|insiders] [--force] [--app-exe <path>]
   node install.mjs download-fonts   [--dir <download-dir>] [--all] [--force] [--super-ttc]
   node install.mjs install-fonts    --auto-download [--dir <download-dir>] [--force] [--super-ttc] [--retire-super-ttc]
   node install.mjs install-fonts    --from <font-folder-or-zip-path> [--retire-super-ttc]
   node install.mjs retire-super-ttc [--force]
   node install.mjs doctor           [--channel auto|stable|insiders]
+  node install.mjs token-analytics  [--port <port>] [--no-open]
   node install.mjs verify           [--safe-mode] [--channel auto|stable|insiders]
   node install.mjs rollback
   node install.mjs uninstall
   node install.mjs build-manifest
-  node install.mjs pack`);
+  node install.mjs pack             [--update-bundle]`);
     break;
 }
