@@ -177,15 +177,36 @@
     window.__ag_refresh_self_ui_lang = refreshSelfOwnedUiLang;
 
     function setRuntimeUiLang(nextUiLang, persist = true) {
-      const normalized = !HAS_LOCALE_PACK || String(nextUiLang || '').trim().toLowerCase() === 'en' ? 'en' : 'target';
+      const wantEn = (!HAS_LOCALE_PACK && !hasHostOfficialI18nEngine()) || String(nextUiLang || '').trim().toLowerCase() === 'en';
+      const normalized = wantEn ? 'en' : 'target';
       const prev = isUiEnglish() ? 'en' : 'target';
       window.__ag_runtime_ui_lang = normalized;
       window.__ag_host_ui_lang = normalized;
+
+      // Decision 1 (Option A): Bridge directly to Antigravity 2.43.0+ native `chrome.i18n` (`agy.locale`) when available
+      if (persist && hasHostOfficialI18nEngine() && window.nativeStorage && typeof window.nativeStorage.updateItems === 'function') {
+        const targetHostLocale = normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN';
+        try {
+          const mirror = getBridgeNativeStorageMirror();
+          mirror['agy.locale'] = targetHostLocale;
+          window.__ag_bridging_host_locale_until = Date.now() + 800;
+          Promise.resolve(
+            window.nativeStorage.updateItems({
+              'agy.locale': targetHostLocale,
+              'agy.i18n.autoLocaleBannerDismissed': 'true'
+            })
+          ).catch(() => {});
+        } catch (e) {}
+      }
+
       if (document.documentElement) {
-        document.documentElement.setAttribute('data-ag-lang', isUiEnglish() ? 'en' : INSTALLED_LOCALE);
+        document.documentElement.setAttribute(
+          'data-ag-lang',
+          normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN'
+        );
       }
       hideThemeBtnTooltip(false);
-      if (prev !== normalized && typeof window.__ag_apply_i18n_dom_state === 'function') {
+      if ((prev !== normalized || isHostNativeNonEnLocale()) && typeof window.__ag_apply_i18n_dom_state === 'function') {
         window.__ag_apply_i18n_dom_state();
       }
       refreshSelfOwnedUiLang();
@@ -194,6 +215,45 @@
       }
     }
     window.__ag_set_ui_lang_fn = setRuntimeUiLang;
+
+    // Watch `<html lang>` mutations driven by Antigravity 2.43.0+ native `Settings > Appearance > Language`
+    // so Chuanban's DOM i18n observer auto-suspends on native `zh-CN` and self-owned widgets stay 100% in sync.
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      let lastObservedDocLang = getHostNativeLocale();
+      const docLangObs = new MutationObserver(() => {
+        const curDocLang = getHostNativeLocale();
+        if (curDocLang === lastObservedDocLang) return;
+        lastObservedDocLang = curDocLang;
+        const low = curDocLang.toLowerCase();
+        const isSelfBridging = Number(window.__ag_bridging_host_locale_until || 0) > Date.now();
+        if (low === 'zh' || low.startsWith('zh-')) {
+          window.__ag_runtime_ui_lang = 'target';
+          window.__ag_host_ui_lang = 'target';
+          document.documentElement.setAttribute('data-ag-lang', INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN');
+          if (!isSelfBridging) schedulePresetPersist('uiLang', 'target');
+        } else if (low === 'en' || low.startsWith('en-')) {
+          const persistedAgyLocale = readBridgeStorageItem('agy.locale');
+          if (!isSelfBridging && persistedAgyLocale && persistedAgyLocale.toLowerCase().startsWith('en')) {
+            window.__ag_runtime_ui_lang = 'en';
+            window.__ag_host_ui_lang = 'en';
+            document.documentElement.setAttribute('data-ag-lang', 'en');
+            schedulePresetPersist('uiLang', 'en');
+          }
+        }
+        if (typeof window.__ag_apply_i18n_dom_state === 'function') {
+          window.__ag_apply_i18n_dom_state();
+        }
+        refreshSelfOwnedUiLang();
+      });
+      docLangObs.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+      if (Array.isArray(window.__ag_cleanup_fns)) {
+        window.__ag_cleanup_fns.push(() => {
+          try {
+            docLangObs.disconnect();
+          } catch (e) {}
+        });
+      }
+    }
 
     function setRuntimeDarkPreset(nextPreset, persist = true) {
       const normalized = resolveNormalizedDarkPreset(nextPreset);
@@ -269,7 +329,10 @@
           aria === '跟随系统' ||
           aria === '原版配色' ||
           aria === 'original theme' ||
-          aria === '純正テーマ'
+          aria === '純正テーマ' ||
+          aria.startsWith('antigravity 基础主题') ||
+          aria.startsWith('antigravity base theme') ||
+          aria.startsWith('antigravity ベーステーマ')
         ) {
           return 'system';
         }
@@ -484,12 +547,29 @@
 
       const activeLangSlot = isUiEnglish() ? 'en' : 'target';
       const wantRowLabel = uiStr.rowLabel;
+      const officialI18nActiveOnPage = isHostNativeNonEnLocale() || Boolean(document.getElementById('appearance-language'));
       const langRows = document.querySelectorAll('[data-ag-lang-row="1"]');
       for (let i = 0; i < langRows.length; i++) {
         const row = langRows[i];
         const lbl = row.querySelector('[data-ag-lang-row-label="1"]');
         if (lbl && lbl.textContent !== wantRowLabel) {
           lbl.textContent = wantRowLabel;
+        }
+        let bridgeNote = row.querySelector('[data-ag-lang-bridge-note="1"]');
+        if (officialI18nActiveOnPage && uiStr.langOfficialBridgeNote) {
+          if (!bridgeNote) {
+            const leftCol = lbl ? lbl.closest('.flex-col') || row.firstElementChild : row.firstElementChild;
+            if (leftCol) {
+              bridgeNote = document.createElement('span');
+              bridgeNote.setAttribute('data-ag-lang-bridge-note', '1');
+              leftCol.appendChild(bridgeNote);
+            }
+          }
+          if (bridgeNote && bridgeNote.textContent !== uiStr.langOfficialBridgeNote) {
+            bridgeNote.textContent = uiStr.langOfficialBridgeNote;
+          }
+        } else if (bridgeNote) {
+          bridgeNote.remove();
         }
         const lGroup = row.querySelector('[data-ag-lang-toggle-group="1"]');
         if (lGroup) {
@@ -620,7 +700,23 @@
       if (typeof syncAllAppearanceUpdateUi === 'function') {
         syncAllAppearanceUpdateUi();
       }
+      if (typeof syncAdvancedAndBaseThemeHierarchyUi === 'function') {
+        syncAdvancedAndBaseThemeHierarchyUi();
+      }
+      if (typeof syncUsagePageTokenAnalyticsCard === 'function') {
+        syncUsagePageTokenAnalyticsCard();
+      }
     }
+
+    window.__ag_auto_yield_to_base_theme = () => {
+      if (document.documentElement?.getAttribute('data-ag-preset') === PRESETS.NATIVE) return;
+      setRuntimeLightPreset(PRESETS.NATIVE, true);
+      requestAnimationFrame(() => {
+        if (typeof window.__ag_sync_warm_night_btn_fn === 'function') {
+          window.__ag_sync_warm_night_btn_fn();
+        }
+      });
+    };
 
     window.__ag_handle_native_theme_btn_hover = (btn, slot, entering) => {
       if (!entering) {
@@ -1190,7 +1286,7 @@
         sysFollowRow.appendChild(leftCol);
         sysFollowRow.appendChild(rightCol);
         const sysFollowAnchor = pluginBox.querySelector(
-          '[data-ag-lang-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
+          '[data-ag-lang-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
         );
         if (sysFollowAnchor && sysFollowAnchor.parentElement === pluginBox) {
           pluginBox.insertBefore(sysFollowRow, sysFollowAnchor);
@@ -1260,7 +1356,7 @@
           langRow.appendChild(leftCol);
           langRow.appendChild(rightCol);
           const langAnchor = pluginBox.querySelector(
-            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
+            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
           );
           if (langAnchor && langAnchor.parentElement === pluginBox) {
             pluginBox.insertBefore(langRow, langAnchor);
@@ -1471,6 +1567,31 @@
       return true;
     }
 
+    if (!(window.__ag_appearance_box_listeners instanceof Set)) {
+      window.__ag_appearance_box_listeners = new Set();
+    }
+    function notifyAppearanceBoxListeners(box, card) {
+      if (!box || !(window.__ag_appearance_box_listeners instanceof Set) || window.__ag_appearance_box_listeners.size === 0) {
+        return;
+      }
+      const snapshot = Array.from(window.__ag_appearance_box_listeners);
+      for (let i = 0; i < snapshot.length; i++) {
+        const entry = snapshot[i];
+        if (!entry || typeof entry.fn !== 'function' || !entry.seen || entry.seen.has(box)) continue;
+        entry.seen.add(box);
+        const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (cb) => Promise.resolve().then(cb);
+        schedule(() => {
+          if (!box || !box.isConnected) return;
+          if (!(window.__ag_appearance_box_listeners instanceof Set) || !window.__ag_appearance_box_listeners.has(entry)) return;
+          try {
+            entry.fn(box, card || box.parentElement || null);
+          } catch (err) {
+            console.error('[Antigravity Patch] Error in onAppearanceBoxReady:', err);
+          }
+        });
+      }
+    }
+
     function ensurePluginSettingsBox(card, themeRow) {
       if (!card) return null;
       if (card.getAttribute('data-ag-appearance-card') !== '1') {
@@ -1491,6 +1612,7 @@
         ':scope > [data-ag-lang-row="1"]',
         ':scope > [data-ag-patch-update-row="1"]',
         ':scope > [data-ag-patch-update-drawer="1"]',
+        ':scope > [data-ag-plugin-update-row="1"]',
         ':scope > [data-ag-token-icon-row="1"]',
         ':scope > [data-ag-metrics-official-btn-row="1"]',
         ':scope > [data-ag-quota-enable-row="1"]',
@@ -1504,6 +1626,7 @@
           box.appendChild(stray);
         }
       }
+      notifyAppearanceBoxListeners(box, card);
       return box;
     }
     window.__ag_ensure_plugin_settings_box = ensurePluginSettingsBox;
@@ -1824,16 +1947,22 @@
       return s;
     }
 
+    let copiedPluginId = '';
+
     function syncSettingsAppearanceUpdateDot() {
       if (IS_SWARM_PLUGIN_FRAME) return;
       const modal = document.querySelector(SETTINGS_OPEN_MODAL_SEL);
       if (!modal) return;
+      const pUpd = currentUpdateStatus && currentUpdateStatus.pluginUpdates;
+      const hasPatchUpdate = Boolean(currentUpdateStatus && currentUpdateStatus.updateAvailable && !currentUpdateStatus.dismissed);
+      const hasPluginUpdate = Boolean(
+        MODULES.pluginUpdateCheck !== false && pUpd && pUpd.enabled !== false && Number(pUpd.availableCount) > 0
+      );
       const showDot = Boolean(
         MODULES.updateCheck !== false &&
           currentUpdateStatus &&
           currentUpdateStatus.enabled !== false &&
-          currentUpdateStatus.updateAvailable &&
-          !currentUpdateStatus.dismissed
+          (hasPatchUpdate || hasPluginUpdate)
       );
       const sig = showDot ? '1' : '0';
       if (modal.__ag_last_upd_dot_sig === sig && (!showDot || modal.querySelector('[data-ag-update-nav-dot="1"]'))) {
@@ -1873,13 +2002,36 @@
       );
       let row = card.querySelector('[data-ag-patch-update-row="1"]');
       let drawer = card.querySelector('[data-ag-patch-update-drawer="1"]');
+      let pluginRow = card.querySelector('[data-ag-plugin-update-row="1"]');
       if (!shouldShow) {
         if (row) row.remove();
         if (drawer) drawer.remove();
+        if (pluginRow) pluginRow.remove();
         return;
       }
 
       const st = currentUpdateStatus;
+      const pSt =
+        MODULES.pluginUpdateCheck !== false && st.pluginUpdates && typeof st.pluginUpdates === 'object' && st.pluginUpdates.enabled !== false
+          ? st.pluginUpdates
+          : null;
+      const pCount = pSt && Number.isFinite(Number(pSt.count)) ? Number(pSt.count) : 0;
+      const pDismissedCount = pSt && Number.isFinite(Number(pSt.dismissedCount)) ? Number(pSt.dismissedCount) : 0;
+      const pItemsMap = pSt && pSt.items && typeof pSt.items === 'object' ? pSt.items : {};
+      const pAvailItems = [];
+      let pHasAnyChecked = Boolean(pSt && pSt.checkedAt);
+      if (pCount > 0) {
+        const pKeys = Object.keys(pItemsMap);
+        for (let i = 0; i < pKeys.length; i++) {
+          const item = pItemsMap[pKeys[i]];
+          if (!item || typeof item !== 'object') continue;
+          if (item.checkedAt) pHasAnyChecked = true;
+          if (item.updateAvailable && !item.dismissed && item.latestVersion) {
+            pAvailItems.push(item);
+          }
+        }
+      }
+      const anyChecking = Boolean(st.checking || (pSt && pSt.checking));
       const uiStr = getSelfUiStrings();
       const baseRowClass =
         baseThemeRow?.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
@@ -1896,14 +2048,18 @@
         minNode: st.minNodeVersion || '',
         hostVer: st.hostAppVersion || '',
         dis: Boolean(st.dismissed),
-        chk: Boolean(st.checking),
+        chk: anyChecking,
         upg: Boolean(st.upgrading),
         err: st.upgradeError || '',
         cat: st.checkedAt || '',
         bytes: st.bundleBytes || 0,
         clLen: Array.isArray(st.changelog) ? st.changelog.length : 0,
         open: Boolean(updateChangelogOpen),
-        copied: Boolean(updateCopyDone)
+        copied: Boolean(updateCopyDone),
+        pCnt: pCount,
+        pAvLen: pAvailItems.length,
+        pDisCnt: pDismissedCount,
+        pChkDone: pHasAnyChecked
       });
 
       const pluginBox = ensurePluginSettingsBox(card, baseThemeRow);
@@ -1936,6 +2092,152 @@
       } else if (drawer.parentElement !== container || row.nextSibling !== drawer) {
         container.insertBefore(drawer, row.nextSibling);
       }
+
+      const syncCommunityPluginUpdateRow = () => {
+        if (pAvailItems.length === 0) {
+          if (pluginRow) pluginRow.remove();
+          return;
+        }
+        const pluginSig = JSON.stringify({
+          lang: isUiEnglish() ? 'en' : 'zh',
+          chk: anyChecking,
+          copiedId: copiedPluginId,
+          items: pAvailItems.map((it) => ({
+            id: it.id,
+            n: it.name,
+            c: it.currentVersion,
+            l: it.latestVersion,
+            u: it.releaseUrl || '',
+            h: it.updateHint || ''
+          }))
+        });
+        if (!pluginRow) {
+          pluginRow = document.createElement('div');
+          pluginRow.setAttribute('data-ag-plugin-update-row', '1');
+          container.insertBefore(pluginRow, drawer.nextSibling);
+        } else if (pluginRow.parentElement !== container || drawer.nextSibling !== pluginRow) {
+          container.insertBefore(pluginRow, drawer.nextSibling);
+        }
+        if (pluginRow.getAttribute('data-ag-plugin-upd-sig') === pluginSig) return;
+        pluginRow.setAttribute('data-ag-plugin-upd-sig', pluginSig);
+        pluginRow.className = `${baseRowClass} ag-patch-update-row--stacked`;
+        pluginRow.innerHTML = '';
+
+        const pHead = document.createElement('div');
+        pHead.className = 'ag-patch-update-head';
+        const pTitleWrap = document.createElement('div');
+        pTitleWrap.className = 'ag-patch-update-title-wrap';
+        const pLbl = document.createElement('span');
+        pLbl.className = 'ag-patch-update-label';
+        pLbl.textContent = uiStr.pluginUpdateTitle || 'Community Plugin Updates';
+        const pBadge = document.createElement('span');
+        pBadge.className = 'ag-patch-ver-badge is-available';
+        pBadge.textContent = (uiStr.pluginUpdateCountBadge || '{n} available').replace('{n}', String(pAvailItems.length));
+        pTitleWrap.appendChild(pLbl);
+        pTitleWrap.appendChild(pBadge);
+        pHead.appendChild(pTitleWrap);
+        pluginRow.appendChild(pHead);
+
+        const listWrap = document.createElement('div');
+        listWrap.className = 'ag-plugin-update-list';
+        for (let i = 0; i < pAvailItems.length; i++) {
+          const item = pAvailItems[i];
+          const itemRow = document.createElement('div');
+          itemRow.className = 'ag-plugin-update-item';
+          itemRow.setAttribute('data-ag-plugin-update-id', String(item.id || ''));
+
+          const topLine = document.createElement('div');
+          topLine.className = 'ag-plugin-update-item-top';
+
+          const metaWrap = document.createElement('div');
+          metaWrap.className = 'ag-plugin-update-meta';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'ag-plugin-update-name';
+          nameEl.textContent = String(item.name || item.id || '');
+          const verBadge = document.createElement('span');
+          verBadge.className = 'ag-patch-ver-badge is-available';
+          const curClean = String(item.currentVersion || '').replace(/^v/i, '');
+          const latClean = String(item.latestVersion || '').replace(/^v/i, '');
+          verBadge.textContent = `v${curClean} → v${latClean}`;
+          metaWrap.appendChild(nameEl);
+          metaWrap.appendChild(verBadge);
+          topLine.appendChild(metaWrap);
+
+          const actWrap = document.createElement('div');
+          actWrap.className = 'ag-patch-update-actions';
+          if (item.updateHint) {
+            const pCopyBtn = document.createElement('button');
+            pCopyBtn.type = 'button';
+            pCopyBtn.className = 'ag-patch-update-btn';
+            pCopyBtn.title = String(item.updateHint);
+            pCopyBtn.textContent =
+              copiedPluginId === item.id ? uiStr.updateCopiedBtn : uiStr.pluginUpdateCopyCmdBtn || uiStr.updateCopyCmdBtn;
+            pCopyBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              copyTextToClipboardSafe(item.updateHint);
+              copiedPluginId = String(item.id || '');
+              pluginRow.removeAttribute('data-ag-plugin-upd-sig');
+              syncAppearanceUpdateRowOnCard(card, baseThemeRow);
+              if (window.__ag_plugin_copy_timer) clearTimeout(window.__ag_plugin_copy_timer);
+              window.__ag_plugin_copy_timer = setTimeout(() => {
+                copiedPluginId = '';
+                window.__ag_plugin_copy_timer = null;
+                if (pluginRow && pluginRow.isConnected) {
+                  pluginRow.removeAttribute('data-ag-plugin-upd-sig');
+                  syncAppearanceUpdateRowOnCard(card, baseThemeRow);
+                }
+              }, 1800);
+            });
+            actWrap.appendChild(pCopyBtn);
+          }
+
+          if (item.releaseUrl) {
+            const pRelBtn = document.createElement('button');
+            pRelBtn.type = 'button';
+            pRelBtn.className = 'ag-patch-update-btn';
+            pRelBtn.textContent = uiStr.pluginUpdateReleaseBtn || uiStr.updateReleaseBtn;
+            pRelBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              sendUpdateAction('openPluginRelease', { id: item.id, url: item.releaseUrl });
+            });
+            actWrap.appendChild(pRelBtn);
+          }
+
+          const pDismissBtn = document.createElement('button');
+          pDismissBtn.type = 'button';
+          pDismissBtn.className = 'ag-patch-update-btn ag-patch-update-btn--ghost';
+          pDismissBtn.disabled = Boolean(pSt && pSt.checking);
+          pDismissBtn.textContent = uiStr.pluginUpdateDismissBtn || uiStr.updateDismissBtn;
+          pDismissBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            sendUpdateAction('dismissPlugin', { id: item.id, version: latClean });
+          });
+          actWrap.appendChild(pDismissBtn);
+
+          topLine.appendChild(actWrap);
+          itemRow.appendChild(topLine);
+
+          if (item.updateHint) {
+            const hintBox = document.createElement('div');
+            hintBox.className = 'ag-patch-update-cmd-box ag-plugin-update-cmd-box';
+            hintBox.setAttribute('data-ag-plugin-update-cmd', '1');
+            hintBox.textContent = String(item.updateHint);
+            itemRow.appendChild(hintBox);
+          }
+          listWrap.appendChild(itemRow);
+        }
+        pluginRow.appendChild(listWrap);
+
+        const pNote = document.createElement('div');
+        pNote.className = 'ag-patch-update-desc';
+        pNote.textContent = uiStr.pluginUpdateReadOnlyNote || '';
+        pluginRow.appendChild(pNote);
+      };
+
+      syncCommunityPluginUpdateRow();
       if (row.getAttribute('data-ag-update-sig') === sig) return;
       row.setAttribute('data-ag-update-sig', sig);
 
@@ -2066,8 +2368,8 @@
         const recheckBtn = document.createElement('button');
         recheckBtn.type = 'button';
         recheckBtn.className = 'ag-patch-update-btn ag-patch-update-btn--ghost';
-        recheckBtn.disabled = Boolean(st.checking || st.upgrading);
-        recheckBtn.textContent = st.checking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
+        recheckBtn.disabled = Boolean(anyChecking || st.upgrading);
+        recheckBtn.textContent = anyChecking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
         recheckBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -2151,7 +2453,17 @@
               .replace('{min}', st.minNodeVersion || '22.0.0');
           }
         } else {
-          desc.textContent = checkedTime ? `${uiStr.updateCheckedPrefix}${checkedTime}` : uiStr.updateNotChecked;
+          let baseDesc = checkedTime ? `${uiStr.updateCheckedPrefix}${checkedTime}` : uiStr.updateNotChecked;
+          if (pCount > 0 && pAvailItems.length === 0) {
+            if (pDismissedCount > 0) {
+              baseDesc += (uiStr.pluginUpdateIgnoredSuffix || '').replace('{n}', String(pDismissedCount));
+            } else if (pHasAnyChecked) {
+              baseDesc += (uiStr.pluginUpdateAllLatestSuffix || '').replace('{n}', String(pCount));
+            } else {
+              baseDesc += (uiStr.pluginUpdateUncheckedSuffix || '').replace('{n}', String(pCount));
+            }
+          }
+          desc.textContent = baseDesc;
         }
         leftCol.appendChild(desc);
 
@@ -2189,11 +2501,24 @@
           rightCol.appendChild(showBtn);
         }
 
+        if (pCount > 0 && pAvailItems.length === 0 && pDismissedCount > 0) {
+          const restorePluginsBtn = document.createElement('button');
+          restorePluginsBtn.type = 'button';
+          restorePluginsBtn.className = 'ag-patch-update-btn';
+          restorePluginsBtn.textContent = uiStr.pluginUpdateRestoreBtn || uiStr.updateShowNewBtn;
+          restorePluginsBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            sendUpdateAction('clearPluginDismiss');
+          });
+          rightCol.appendChild(restorePluginsBtn);
+        }
+
         const checkBtn = document.createElement('button');
         checkBtn.type = 'button';
         checkBtn.className = 'ag-patch-update-btn';
-        checkBtn.disabled = Boolean(st.checking);
-        checkBtn.textContent = st.checking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
+        checkBtn.disabled = anyChecking;
+        checkBtn.textContent = anyChecking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
         checkBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -2216,9 +2541,238 @@
         if (card) {
           const existingRow = card.querySelector('[data-ag-patch-update-row="1"]');
           if (existingRow) existingRow.removeAttribute('data-ag-update-sig');
+          const existingPluginRow = card.querySelector('[data-ag-plugin-update-row="1"]');
+          if (existingPluginRow) existingPluginRow.removeAttribute('data-ag-plugin-upd-sig');
           syncAppearanceUpdateRowOnCard(card, themeRow);
         }
       }
+    }
+
+    function syncAdvancedAndBaseThemeHierarchyUi() {
+      if (IS_SWARM_PLUGIN_FRAME || !document.body) return;
+      const uiStr = getSelfUiStrings();
+      const currentPreset = document.documentElement?.getAttribute('data-ag-preset') || PRESETS.MORANDI;
+      const isBaseActive = currentPreset === PRESETS.NATIVE;
+
+      // 1. Top `themeRow`: mount/refresh `高级主题` / `Advanced` badge & tiered architecture sub-description
+      // Note on 2.43.0 `c6e` -> `XJc` -> `xW` DOM hierarchy:
+      //   themeRow = `<div ref={b} data-ag-appearance-theme-row="1">`
+      //     └─ flexRow = `<div class="py-2 px-3 w-full ... flex justify-between gap-4 items-center">` (xW root)
+      //          ├─ leftCol = `<div class="min-w-0 flex-1 flex flex-col gap-0.5">`
+      //          │    └─ titleLine = `<div class="flex min-w-0 items-center gap-1.5"><span>Theme</span></div>`
+      //          └─ rightCol = `[data-slot="toggle-group"]` (or tooltip wrapper around it)
+      const themeRows = document.querySelectorAll('[data-ag-appearance-theme-row="1"]');
+      for (let i = 0; i < themeRows.length; i++) {
+        const themeRow = themeRows[i];
+        const toggleGroup = themeRow.querySelector('[data-slot="toggle-group"][data-ag-theme-toggle-group="1"]');
+        let flexRow = null;
+        if (toggleGroup) {
+          let cur = toggleGroup;
+          while (cur && cur.parentElement && cur.parentElement !== themeRow) {
+            cur = cur.parentElement;
+          }
+          if (cur && cur.parentElement === themeRow && cur.children.length >= 2 && cur.contains(toggleGroup)) {
+            flexRow = cur;
+          } else if (toggleGroup.parentElement === themeRow && themeRow.children.length >= 2) {
+            flexRow = themeRow;
+          }
+        }
+        if (!flexRow) {
+          const fc = themeRow.firstElementChild;
+          if (fc && !fc.hasAttribute('data-slot') && fc.children.length >= 2) {
+            flexRow = fc;
+          }
+        }
+        if (!flexRow) continue;
+
+        const leftCol = flexRow.firstElementChild;
+        if (!leftCol || leftCol === toggleGroup || (toggleGroup && leftCol.contains(toggleGroup))) continue;
+        const titleLine =
+          leftCol.firstElementChild &&
+          leftCol.firstElementChild.tagName === 'DIV' &&
+          !leftCol.firstElementChild.hasAttribute('data-ag-adv-theme-desc')
+            ? leftCol.firstElementChild
+            : leftCol;
+
+        let advBadge = themeRow.querySelector('[data-ag-adv-theme-badge="1"]');
+        if (!advBadge) {
+          advBadge = document.createElement('span');
+          advBadge.setAttribute('data-ag-adv-theme-badge', '1');
+          titleLine.appendChild(advBadge);
+        } else if (advBadge.parentElement !== titleLine) {
+          titleLine.appendChild(advBadge);
+        }
+        const wantBadgeText = isBaseActive
+          ? (uiStr.advThemeBaseActiveBadge || uiStr.baseThemeBadge || 'Antigravity Base Theme')
+          : uiStr.advThemeBadge;
+        const wantTierMode = isBaseActive ? 'base' : 'advanced';
+        if (advBadge) {
+          if (advBadge.getAttribute('data-ag-tier-mode') !== wantTierMode) {
+            advBadge.setAttribute('data-ag-tier-mode', wantTierMode);
+          }
+          if (wantBadgeText && advBadge.textContent !== wantBadgeText) {
+            advBadge.textContent = wantBadgeText;
+          }
+        }
+
+        let advDesc = themeRow.querySelector('[data-ag-adv-theme-desc="1"]');
+        if (!advDesc) {
+          advDesc = document.createElement('span');
+          advDesc.setAttribute('data-ag-adv-theme-desc', '1');
+          leftCol.appendChild(advDesc);
+        } else if (advDesc.parentElement !== leftCol) {
+          leftCol.appendChild(advDesc);
+        }
+        const wantDescText = isBaseActive
+          ? (uiStr.advThemeBaseActiveSubDesc || uiStr.advThemeSubDesc)
+          : uiStr.advThemeSubDesc;
+        if (advDesc && wantDescText && advDesc.textContent !== wantDescText) {
+          advDesc.textContent = wantDescText;
+        }
+      }
+
+      // 2. Lower Official `Light Theme` / `Dark Theme` cards: mount guidance banner & auto-yield listeners on color edits
+      const seedAnchors = document.querySelectorAll('#theme-light-background, #theme-dark-background');
+      let firstBaseCardContainer = null;
+      for (let i = 0; i < seedAnchors.length; i++) {
+        const anchor = seedAnchors[i];
+        const baseCard = anchor.closest ? anchor.closest('.agy-card') || anchor.parentElement : anchor.parentElement;
+        if (!baseCard) continue;
+        if (!firstBaseCardContainer) {
+          firstBaseCardContainer = baseCard;
+        }
+        if (!baseCard.__ag_base_seed_yield_bound) {
+          baseCard.__ag_base_seed_yield_bound = true;
+          const onUserBaseColorEdit = (ev) => {
+            if (!ev || !ev.isTrusted) return;
+            const tgt = ev.target;
+            if (!tgt || (tgt.tagName !== 'INPUT' && tgt.tagName !== 'SELECT')) return;
+            if (document.documentElement?.getAttribute('data-ag-preset') !== PRESETS.NATIVE) {
+              window.__ag_auto_yield_to_base_theme?.();
+            }
+          };
+          baseCard.addEventListener('change', onUserBaseColorEdit, true);
+        }
+      }
+
+      if (firstBaseCardContainer && firstBaseCardContainer.parentElement) {
+        const hostSection = firstBaseCardContainer.parentElement;
+        let banner = hostSection.querySelector(':scope > [data-ag-base-theme-banner="1"]');
+        if (!banner) {
+          banner = document.createElement('div');
+          banner.setAttribute('data-ag-base-theme-banner', '1');
+          hostSection.insertBefore(banner, firstBaseCardContainer);
+        }
+        const sig = `${isUiEnglish() ? 'en' : 'zh'}|${isBaseActive ? '1' : '0'}|${uiStr.baseThemeSwitchBtn || ''}`;
+        if (banner.getAttribute('data-ag-banner-sig') !== sig) {
+          banner.setAttribute('data-ag-banner-sig', sig);
+          banner.setAttribute('data-ag-base-active', isBaseActive ? '1' : '0');
+          banner.textContent = '';
+
+          const leftCol = document.createElement('div');
+          leftCol.className = 'ag-base-theme-banner-left';
+
+          const head = document.createElement('div');
+          head.className = 'ag-base-theme-banner-head';
+
+          const tierBadge = document.createElement('span');
+          tierBadge.className = isBaseActive ? 'ag-tier-badge ag-tier-badge--active' : 'ag-tier-badge ag-tier-badge--muted';
+          tierBadge.textContent = uiStr.baseThemeBadge || 'Official Base Theme';
+          head.appendChild(tierBadge);
+
+          if (isBaseActive && uiStr.baseThemeActiveBadge) {
+            const activeTag = document.createElement('span');
+            activeTag.className = 'ag-tier-badge ag-tier-badge--active';
+            activeTag.textContent = `● ${uiStr.baseThemeActiveBadge}`;
+            head.appendChild(activeTag);
+          }
+          leftCol.appendChild(head);
+
+          const desc = document.createElement('div');
+          desc.textContent = isBaseActive ? uiStr.baseThemeActiveDesc : uiStr.baseThemeYieldedDesc;
+          leftCol.appendChild(desc);
+          banner.appendChild(leftCol);
+
+          if (!isBaseActive) {
+            const switchBtn = document.createElement('button');
+            switchBtn.type = 'button';
+            switchBtn.className = 'ag-patch-update-btn';
+            switchBtn.textContent = uiStr.baseThemeSwitchBtn || 'Switch to Antigravity Base Theme';
+            switchBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              window.__ag_auto_yield_to_base_theme?.();
+            });
+            banner.appendChild(switchBtn);
+          }
+        }
+      }
+    }
+
+    // Decision 3: Mount `Local Token Analytics Dashboard ↗` shortcut card at the bottom of `Settings > Agent > Usage`
+    function syncUsagePageTokenAnalyticsCard() {
+      if (IS_SWARM_PLUGIN_FRAME || !document.body) return;
+      const canOpenSidecar =
+        MODULES.tokenAnalytics !== false &&
+        boot.tokenSidecarInstalled !== false &&
+        typeof window.__ag_open_token_analytics_sidecar === 'function';
+      const modal = document.querySelector(SETTINGS_OPEN_MODAL_SEL);
+      if (!modal) return;
+      const quotaSection = modal.querySelector('[data-testid="models-quota-section"]');
+      if (!quotaSection || !quotaSection.parentElement) return;
+      const hostWrap = quotaSection.parentElement;
+      let card = hostWrap.querySelector(':scope > [data-ag-usage-token-card="1"]');
+      if (!canOpenSidecar) {
+        if (card) card.remove();
+        return;
+      }
+      const uiStr = getSelfUiStrings();
+      const sig = isUiEnglish() ? 'en' : 'zh';
+      if (!card) {
+        card = document.createElement('div');
+        card.setAttribute('data-ag-usage-token-card', '1');
+        hostWrap.appendChild(card);
+      }
+      if (card.getAttribute('data-ag-lang-sig') === sig) return;
+      card.setAttribute('data-ag-lang-sig', sig);
+      card.textContent = '';
+
+      const left = document.createElement('div');
+      left.className = 'ag-usage-token-card-left';
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'ag-usage-token-card-icon';
+      iconWrap.setAttribute('aria-hidden', 'true');
+      iconWrap.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>';
+      left.appendChild(iconWrap);
+
+      const textWrap = document.createElement('div');
+      textWrap.style.minWidth = '0';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'ag-usage-token-card-title';
+      titleEl.textContent = uiStr.usageTokenCardTitle || 'Local Token Analytics Dashboard';
+      const descEl = document.createElement('div');
+      descEl.className = 'ag-usage-token-card-desc';
+      descEl.textContent = uiStr.usageTokenCardDesc || '';
+      textWrap.appendChild(titleEl);
+      textWrap.appendChild(descEl);
+      left.appendChild(textWrap);
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'ag-patch-update-btn';
+      openBtn.textContent = uiStr.usageTokenCardBtn || 'Open Token Analytics ↗';
+      openBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          window.__ag_open_token_analytics_sidecar?.();
+        } catch (e) {}
+      });
+
+      card.appendChild(left);
+      card.appendChild(openBtn);
     }
 
     function ensureAppearanceWarmNightToggle(root, forceRemount = false) {
@@ -2244,6 +2798,8 @@
         syncAppearanceWarmNightToggle();
       } else {
         syncSettingsAppearanceUpdateDot();
+        syncAdvancedAndBaseThemeHierarchyUi();
+        syncUsagePageTokenAnalyticsCard();
       }
     }
 
@@ -2279,7 +2835,7 @@
         } catch (e) {}
       }
       const APPEARANCE_SKIP_SELECTOR =
-        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
+        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
       const scheduleAppearanceGroupScan = () => {
         if (document.hidden || typeof requestAnimationFrame !== 'function') {
           if (!window.__ag_appearance_scan_timer) {

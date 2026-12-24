@@ -1,8 +1,8 @@
 # chuanban-antigravity-theme-patch (Patched Edition)
 
 [![Upstream](https://img.shields.io/badge/Upstream-Anarcadia%2Fchuanban--antigravity--theme--patch-blue?logo=github)](https://github.com/Anarcadia/chuanban-antigravity-theme-patch)
-[![Version](https://img.shields.io/badge/version-6.3.17-3D6470.svg)](https://github.com/dontblameitonme/chuanban-antigravity-theme-patch)
-[![Antigravity](https://img.shields.io/badge/Antigravity-2.40.1%2B-3F6E7A.svg)](https://github.com/dontblameitonme/chuanban-antigravity-theme-patch)
+[![Version](https://img.shields.io/badge/version-6.4.0-3D6470.svg)](https://github.com/dontblameitonme/chuanban-antigravity-theme-patch)
+[![Antigravity](https://img.shields.io/badge/Antigravity-2.43.0%2B-3F6E7A.svg)](https://github.com/dontblameitonme/chuanban-antigravity-theme-patch)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > This repository is a custom patched edition of [chuanban-antigravity-theme-patch](https://github.com/Anarcadia/chuanban-antigravity-theme-patch), preserving native Antigravity fonts (`Google Sans Flex` / `Google Sans Code`), defaulting to the English UI, restoring native input box styling, simplifying the context metrics pill, and adjusting the `claude-warm` dark palette.

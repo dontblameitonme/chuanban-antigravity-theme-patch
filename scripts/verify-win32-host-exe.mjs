@@ -203,6 +203,42 @@ try {
   assert.equal(rPathFallback.exePath, relocatedExe, "Stale cache must be ignored and fall through to PATH bin/ parent scan");
   assert.equal(rPathFallback.source, "path-scan");
 
+  // Low-trust heuristic cache (path-scan / lnk-heuristic / ps-lnk) works when no default-dir exists,
+  // but MUST NOT shadow a canonical default-dir install once present, and purges the stale entry.
+  const lowTrustCached = helpers.resolveWin32HostExeFast({
+    channel: "stable",
+    targetDir,
+    env: emptyEnv,
+    homeDir: emptyEnv.USERPROFILE
+  });
+  assert.equal(lowTrustCached.exePath, relocatedExe);
+  assert.equal(lowTrustCached.source, "cache:path-scan", "Portable path-scan cache should still work when no default-dir exists");
+
+  const defaultInstallDir = path.join(emptyEnv.LOCALAPPDATA, "Programs", "Antigravity");
+  const defaultInstallExe = makeFakeInstall(defaultInstallDir, "Antigravity.exe", "asar");
+  const rDefaultBeatsLowTrust = helpers.resolveWin32HostExeFast({
+    channel: "stable",
+    targetDir,
+    env: emptyEnv,
+    homeDir: emptyEnv.USERPROFILE
+  });
+  assert.equal(rDefaultBeatsLowTrust.exePath, defaultInstallExe, "Canonical default-dir must beat stale path-scan cache");
+  assert.equal(rDefaultBeatsLowTrust.source, "default-dir");
+  const healedCache = helpers.readWin32HostExeCache(targetDir);
+  assert.equal(healedCache.channels.stable.exePath, defaultInstallExe, "Poisoned low-trust cache entry must be replaced by default-dir");
+  assert.equal(healedCache.channels.stable.source, "default-dir");
+
+  // High-trust running-process cache must still take priority over default-dir
+  helpers.writeWin32HostExeCacheEntry(targetDir, "stable", relocatedExe, "running-process");
+  const rHighTrustBeatsDefault = helpers.resolveWin32HostExeFast({
+    channel: "stable",
+    targetDir,
+    env: emptyEnv,
+    homeDir: emptyEnv.USERPROFILE
+  });
+  assert.equal(rHighTrustBeatsDefault.exePath, relocatedExe);
+  assert.equal(rHighTrustBeatsDefault.source, "cache:running-process");
+
   // Unknown cache schema degrades safely
   const cacheFile = path.join(targetDir, ".cache", "win32-host-exe.json");
   fs.writeFileSync(cacheFile, JSON.stringify({ schema: 99, channels: { stable: { exePath: relocatedExe } } }), "utf8");
@@ -235,9 +271,86 @@ try {
     ["D:\\Beta\\Antigravity - Insiders\\Antigravity - Insiders.exe"]
   );
 
-  console.log("✓ Win32 Exe Test 3 passed: 7-layer priority, strict channel isolation, update-safe cache refresh, stale eviction, PATH bin/ fallback & UTF-16LE/latin1 .lnk heuristic verified.");
+  console.log("✓ Win32 Exe Test 3 passed: 7-layer priority, low-trust cache non-shadowing, strict channel isolation, update-safe cache refresh, stale eviction, PATH bin/ fallback & UTF-16LE/latin1 .lnk heuristic verified.");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+// 4. Live process version override invariants in daemon.mjs and install.mjs
+const hostVerStart = daemonSrc.indexOf("async function resolveHostAppVersionsAsync");
+const hostVerEnd = daemonSrc.indexOf("function computeUpdateDiskSig", hostVerStart);
+assert.ok(hostVerStart !== -1 && hostVerEnd > hostVerStart, "resolveHostAppVersionsAsync not found in core/daemon.mjs");
+const hostVerBody = daemonSrc.slice(hostVerStart, hostVerEnd);
+assert.ok(
+  hostVerBody.includes("Win32_Process") &&
+    hostVerBody.includes("runningStableExe") &&
+    hostVerBody.includes("writeWin32HostExeCacheEntry(ROOT_DIR, ch, valid.exePath, 'running-process')"),
+  "daemon.mjs resolveHostAppVersionsAsync must probe live running Win32 process and refresh running-process cache"
+);
+
+assert.ok(
+  probeBody.includes("delete channelVersions.stable") && probeBody.includes("delete channelVersions.insiders"),
+  "install.mjs readHostVersionAndProcesses must invalidate stale cached channelVersions when running process or registry yields a different exePath"
+);
+console.log("✓ Win32 Exe Test 4 passed: daemon & installer live-process version override invariants verified.");
+
+// ============================================================================
+// Test 5: Issue #103 path-scan prefers Antigravity 2.x (resources/app.asar) over legacy 1.x (resources/app)
+// ============================================================================
+const tmpRoot5 = fs.mkdtempSync(path.join(os.tmpdir(), "ag-win32-exe-test5-"));
+try {
+  const targetDir5 = path.join(tmpRoot5, "patch-dir");
+  fs.mkdirSync(targetDir5, { recursive: true });
+  const emptyEnv5 = {
+    LOCALAPPDATA: path.join(tmpRoot5, "empty-local"),
+    ProgramFiles: path.join(tmpRoot5, "empty-pf"),
+    "ProgramFiles(x86)": path.join(tmpRoot5, "empty-pf86"),
+    APPDATA: path.join(tmpRoot5, "empty-roaming"),
+    USERPROFILE: path.join(tmpRoot5, "empty-home"),
+    PATH: ""
+  };
+  const makeFakeInstall5 = (dir, exeName, markerKind) => {
+    fs.mkdirSync(path.join(dir, "resources"), { recursive: true });
+    if (markerKind === "asar") fs.writeFileSync(path.join(dir, "resources", "app.asar"), "fake", "utf8");
+    else fs.mkdirSync(path.join(dir, "resources", "app"), { recursive: true });
+    const exePath = path.join(dir, exeName);
+    fs.writeFileSync(exePath, "MZ-fake-pe", "utf8");
+    return exePath;
+  };
+  const legacyDir = path.join(tmpRoot5, "E_Legacy1x", "Antigravity");
+  const legacyBin = path.join(legacyDir, "bin");
+  fs.mkdirSync(legacyBin, { recursive: true });
+  const legacyExe = makeFakeInstall5(legacyDir, "Antigravity.exe", "app");
+
+  const modernDir = path.join(tmpRoot5, "D_Modern2x", "Antigravity");
+  const modernBin = path.join(modernDir, "bin");
+  fs.mkdirSync(modernBin, { recursive: true });
+  const modernExe = makeFakeInstall5(modernDir, "Antigravity.exe", "asar");
+
+  // Even when legacy 1.x precedes modern 2.x in PATH, path-scan MUST pick resources/app.asar (2.x)
+  const rPreferAsar = helpers.resolveWin32HostExeFast({
+    channel: "stable",
+    targetDir: targetDir5,
+    env: { ...emptyEnv5, PATH: `${legacyBin};${modernBin}` },
+    homeDir: emptyEnv5.USERPROFILE,
+    writeCache: false
+  });
+  assert.equal(rPreferAsar.exePath, modernExe, "path-scan must prefer resources/app.asar (2.x) over earlier legacy resources/app (1.x)");
+  assert.equal(rPreferAsar.source, "path-scan");
+
+  // When only legacy resources/app exists, fallback still resolves cleanly
+  const rLegacyOnly = helpers.resolveWin32HostExeFast({
+    channel: "stable",
+    targetDir: targetDir5,
+    env: { ...emptyEnv5, PATH: legacyBin },
+    homeDir: emptyEnv5.USERPROFILE,
+    writeCache: false
+  });
+  assert.equal(rLegacyOnly.exePath, legacyExe, "path-scan should still fall back to legacy resources/app when no app.asar candidate exists");
+  assert.equal(rLegacyOnly.source, "path-scan");
+  console.log("✓ Win32 Exe Test 5 passed: Issue #103 path-scan prefers 2.x app.asar over earlier 1.x resources/app while preserving legacy fallback.");
+} finally {
+  fs.rmSync(tmpRoot5, { recursive: true, force: true });
 }
 
 console.log("=== All Win32 Host Exe Regression Checks PASSED ===");

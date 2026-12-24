@@ -297,7 +297,8 @@ function resolveDefaultTargetDir() {
 // ============================================================================
 // 1. 生成与校验 core/manifest.json 及 dist/ 发行包
 // ============================================================================
-const BUNDLED_OFFICIAL_PLUGINS = ['chuanban-antigravity-themes', 'chuanban-token-analytics'];
+const BUNDLED_OFFICIAL_PLUGINS = ['chuanban-token-analytics'];
+const RETIRED_OFFICIAL_PLUGINS = ['chuanban-antigravity-themes'];
 
 function buildManifest(baseDir = __dirname) {
   const coreDir = path.join(baseDir, 'core');
@@ -314,7 +315,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.3.17';
+  const targetVersion = '6.4.0';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -682,6 +683,7 @@ const WIN32_HOST_EXE_NAMES = {
   stable: 'Antigravity.exe',
   insiders: 'Antigravity - Insiders.exe'
 };
+const WIN32_LOW_TRUST_EXE_CACHE_SOURCES = new Set(['path-scan', 'lnk-heuristic', 'ps-lnk']);
 
 function normalizeWin32Channel(channel) {
   return String(channel || '').toLowerCase() === 'insiders' ? 'insiders' : 'stable';
@@ -808,21 +810,27 @@ function scanWin32PathForHostExe(channel, env = process.env) {
   if (!rawPath) return '';
   const sep = rawPath.includes(';') ? ';' : path.delimiter;
   const seen = new Set();
+  let legacyFallback = '';
   for (const rawDir of rawPath.split(sep)) {
     const dir = String(rawDir || '').trim().replace(/^"(.*)"$/, '$1');
     if (!dir) continue;
     const key = dir.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const direct = path.join(dir, exeName);
-    if (validateWin32HostExe(direct, ch)) return direct;
+    const candidates = [path.join(dir, exeName)];
     const base = path.win32.basename(dir).toLowerCase();
     if (base === 'bin') {
-      const parentExe = path.join(path.dirname(dir), exeName);
-      if (validateWin32HostExe(parentExe, ch)) return parentExe;
+      candidates.push(path.join(path.dirname(dir), exeName));
+    }
+    for (const cand of candidates) {
+      if (!validateWin32HostExe(cand, ch)) continue;
+      if (fs.existsSync(path.join(path.dirname(cand), 'resources', 'app.asar'))) {
+        return cand;
+      }
+      if (!legacyFallback) legacyFallback = cand;
     }
   }
-  return '';
+  return legacyFallback;
 }
 
 function extractWin32ExePathsFromLnkBuffer(buf, channel) {
@@ -942,17 +950,23 @@ function resolveWin32HostExeFast({
     }
   }
 
-  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting
+  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting.
+  // Low-trust heuristic cache entries (path-scan / lnk-heuristic / ps-lnk) must NOT shadow canonical default-dir installs.
+  let lowTrustCacheHit = null;
   if (targetDir) {
     const cache = readWin32HostExeCache(targetDir);
     const entry = cache.channels[ch];
     if (entry && entry.exePath) {
       const v = validateWin32HostExe(entry.exePath, ch);
       if (v) {
-        if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
-          writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, entry.source || 'cache');
+        const src = String(entry.source || 'discovered');
+        if (!WIN32_LOW_TRUST_EXE_CACHE_SOURCES.has(src)) {
+          if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+            writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+          }
+          return { exePath: v.exePath, source: `cache:${src}` };
         }
-        return { exePath: v.exePath, source: `cache:${entry.source || 'discovered'}` };
+        lowTrustCacheHit = { valid: v, entry, source: src };
       }
     }
   }
@@ -960,7 +974,20 @@ function resolveWin32HostExeFast({
   // 4. Default install locations (%LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%)
   for (const cand of getWin32DefaultExeCandidates(ch, env, homeDir)) {
     const v = validateWin32HostExe(cand, ch);
-    if (v) return { exePath: v.exePath, source: 'default-dir' };
+    if (v) {
+      if (writeCache && targetDir && lowTrustCacheHit) {
+        writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, 'default-dir');
+      }
+      return { exePath: v.exePath, source: 'default-dir' };
+    }
+  }
+
+  if (lowTrustCacheHit) {
+    const { valid: v, entry, source: src } = lowTrustCacheHit;
+    if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+      writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+    }
+    return { exePath: v.exePath, source: `cache:${src}` };
   }
 
   // 5. Pure-fs PATH scan (direct exe or bin\..\Antigravity.exe, zero `where` spawn)
@@ -978,6 +1005,53 @@ function resolveWin32HostExeFast({
   }
 
   return { exePath: '', source: null };
+}
+
+function buildWin32PebCmdHelperPs() {
+  return [
+    `function Get-AgProcCmd([int]$targetPid) {`,
+    `  if ($targetPid -le 0) { return '' }`,
+    `  if (-not ('AgPebNative' -as [type])) {`,
+    `    try {`,
+    `      $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'AgPebDynamic'), [Reflection.Emit.AssemblyBuilderAccess]::Run)`,
+    `      $mod = $asm.DefineDynamicModule('AgPebMod')`,
+    `      $tb = $mod.DefineType('AgPebNative', 'Public,Abstract,Sealed')`,
+    `      foreach ($spec in @(`,
+    `        @{ d = 'kernel32.dll'; n = 'OpenProcess'; r = [IntPtr]; p = @([uint32], [bool], [int]) },`,
+    `        @{ d = 'kernel32.dll'; n = 'CloseHandle'; r = [bool]; p = @([IntPtr]) },`,
+    `        @{ d = 'kernel32.dll'; n = 'ReadProcessMemory'; r = [bool]; p = @([IntPtr], [IntPtr], [byte[]], [int], [IntPtr].MakeByRefType()) },`,
+    `        @{ d = 'ntdll.dll'; n = 'NtQueryInformationProcess'; r = [int]; p = @([IntPtr], [int], [byte[]], [int], [IntPtr].MakeByRefType()) }`,
+    `      )) {`,
+    `        $mb = $tb.DefinePInvokeMethod($spec.n, $spec.d, 'Public,Static,PinvokeImpl', [Reflection.CallingConventions]::Standard, $spec.r, $spec.p, [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode)`,
+    `        $mb.SetImplementationFlags($mb.GetMethodImplementationFlags() -bor [Reflection.MethodImplAttributes]::PreserveSig)`,
+    `      }`,
+    `      [void]$tb.CreateType()`,
+    `    } catch { return '' }`,
+    `  }`,
+    `  $h = [AgPebNative]::OpenProcess(0x1010, $false, $targetPid)`,
+    `  if ($h -eq [IntPtr]::Zero) { return '' }`,
+    `  try {`,
+    `    $ps = [IntPtr]::Size`,
+    `    $pbi = New-Object byte[] ($ps * 6)`,
+    `    $rl = [IntPtr]::Zero`,
+    `    if ([AgPebNative]::NtQueryInformationProcess($h, 0, $pbi, $pbi.Length, [ref]$rl) -ne 0) { return '' }`,
+    `    $peb = if ($ps -eq 8) { [IntPtr][BitConverter]::ToInt64($pbi, 8) } else { [IntPtr][BitConverter]::ToInt32($pbi, 4) }`,
+    `    if ($peb -eq [IntPtr]::Zero) { return '' }`,
+    `    $pb = New-Object byte[] $ps; $br = [IntPtr]::Zero`,
+    `    if (-not [AgPebNative]::ReadProcessMemory($h, [IntPtr]::Add($peb, $(if ($ps -eq 8) { 0x20 } else { 0x10 })), $pb, $ps, [ref]$br)) { return '' }`,
+    `    $pp = if ($ps -eq 8) { [IntPtr][BitConverter]::ToInt64($pb, 0) } else { [IntPtr][BitConverter]::ToInt32($pb, 0) }`,
+    `    if ($pp -eq [IntPtr]::Zero) { return '' }`,
+    `    $usb = New-Object byte[] $(if ($ps -eq 8) { 16 } else { 8 })`,
+    `    if (-not [AgPebNative]::ReadProcessMemory($h, [IntPtr]::Add($pp, $(if ($ps -eq 8) { 0x70 } else { 0x40 })), $usb, $usb.Length, [ref]$br)) { return '' }`,
+    `    $bl = [BitConverter]::ToUInt16($usb, 0)`,
+    `    $sp = if ($ps -eq 8) { [IntPtr][BitConverter]::ToInt64($usb, 8) } else { [IntPtr][BitConverter]::ToInt32($usb, 4) }`,
+    `    if ($bl -eq 0 -or $sp -eq [IntPtr]::Zero) { return '' }`,
+    `    $sb = New-Object byte[] $bl`,
+    `    if (-not [AgPebNative]::ReadProcessMemory($h, $sp, $sb, $bl, [ref]$br)) { return '' }`,
+    `    return [Text.Encoding]::Unicode.GetString($sb)`,
+    `  } catch { return '' } finally { [void][AgPebNative]::CloseHandle($h) }`,
+    `}`
+  ];
 }
 // __AG_WIN32_EXE_SHARED_END__
 
@@ -1302,6 +1376,12 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
       : { exePath: '', source: null };
     let stableExe = fastStable.exePath;
     let insidersExe = fastInsiders.exePath;
+    const stableExplicit = ['cli-arg', 'env', 'user-config'].includes(fastStable.source);
+    const insidersExplicit = ['cli-arg', 'env', 'user-config'].includes(fastInsiders.source);
+    const isLowTrustWin32Source = (src) => {
+      const norm = String(src || '').replace(/^cache:/, '');
+      return WIN32_LOW_TRUST_EXE_CACHE_SOURCES.has(norm);
+    };
     const psProbe = [
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
       `$ErrorActionPreference = 'SilentlyContinue'`,
@@ -1310,8 +1390,28 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
       `$stableVer = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
       `$insidersVer = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
       `$procs = @()`,
-      `try { $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -notmatch '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node' } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; exe = [string]$_.ExecutablePath; cmd = [string]$_.CommandLine } }) } catch {}`,
-      `if ($procs.Count -eq 0) { $byName = Get-Process -Name 'Antigravity','Antigravity - Insiders' -ErrorAction SilentlyContinue | Group-Object ProcessName; $procs = @(foreach ($g in $byName) { $p = ($g.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); if ($null -eq $p) { $p = $g.Group | Select-Object -First 1 }; if ($null -ne $p) { $exePath = ''; try { $exePath = [string]$p.Path } catch {}; @{ pid = [int]$p.Id; name = ([string]$p.ProcessName + '.exe'); exe = $exePath; cmd = '' } } }) }`,
+      `try { $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -notmatch '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node' } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; exe = [string]$_.ExecutablePath; cmd = [string]$_.CommandLine; cmdKnown = $true } }) } catch {}`,
+      `if ($procs.Count -eq 0) {`,
+      `  $gpList = @(Get-Process -Name 'Antigravity','Antigravity - Insiders' -ErrorAction SilentlyContinue)`,
+      `  if ($gpList.Count -gt 0) {`,
+      ...buildWin32PebCmdHelperPs(),
+      `    $pebAnyCmd = $false; $pebHosts = @()`,
+      `    foreach ($gp in $gpList) {`,
+      `      $cmd = Get-AgProcCmd ([int]$gp.Id)`,
+      `      if ($cmd) {`,
+      `        $pebAnyCmd = $true`,
+      `        if ($cmd -match '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node') { continue }`,
+      `        $exePath = ''; try { $exePath = [string]$gp.Path } catch {}`,
+      `        $pebHosts += @{ pid = [int]$gp.Id; name = ([string]$gp.ProcessName + '.exe'); exe = $exePath; cmd = $cmd; cmdKnown = $true }`,
+      `      }`,
+      `    }`,
+      `    if ($pebAnyCmd) { $procs = $pebHosts }`,
+      `    else {`,
+      `      $byName = $gpList | Group-Object ProcessName`,
+      `      $procs = @(foreach ($g in $byName) { $p = ($g.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); if ($null -eq $p) { $p = $g.Group | Select-Object -First 1 }; if ($null -ne $p) { $exePath = ''; try { $exePath = [string]$p.Path } catch {}; @{ pid = [int]$p.Id; name = ([string]$p.ProcessName + '.exe'); exe = $exePath; cmd = ''; cmdKnown = $false } } })`,
+      `    }`,
+      `  }`,
+      `}`,
       `$lnkOk = $false`,
       `$lnkStableExe = ''`,
       `$lnkInsidersExe = ''`,
@@ -1369,17 +1469,23 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
           writeWin32HostExeCacheEntry(targetDir, ch, valid.exePath, src);
           return valid.exePath;
         };
-        if (allowStable && !stableExe) {
-          stableExe =
-            tryAcceptDiscovered('stable', info.lnkStableExe, 'ps-lnk') ||
+        if (allowStable && (!stableExe || isLowTrustWin32Source(fastStable.source))) {
+          const regOrLnkStable =
             tryAcceptDiscovered('stable', info.regStableExe, 'ps-registry') ||
-            '';
+            (!stableExe ? tryAcceptDiscovered('stable', info.lnkStableExe, 'ps-lnk') : '');
+          if (regOrLnkStable && (!stableExe || regOrLnkStable.toLowerCase() !== stableExe.toLowerCase())) {
+            stableExe = regOrLnkStable;
+            delete channelVersions.stable;
+          }
         }
-        if (allowInsiders && !insidersExe) {
-          insidersExe =
-            tryAcceptDiscovered('insiders', info.lnkInsidersExe, 'ps-lnk') ||
+        if (allowInsiders && (!insidersExe || isLowTrustWin32Source(fastInsiders.source))) {
+          const regOrLnkInsiders =
             tryAcceptDiscovered('insiders', info.regInsidersExe, 'ps-registry') ||
-            '';
+            (!insidersExe ? tryAcceptDiscovered('insiders', info.lnkInsidersExe, 'ps-lnk') : '');
+          if (regOrLnkInsiders && (!insidersExe || regOrLnkInsiders.toLowerCase() !== insidersExe.toLowerCase())) {
+            insidersExe = regOrLnkInsiders;
+            delete channelVersions.insiders;
+          }
         }
 
         const rawProcs = Array.isArray(info.procs) ? info.procs : info.procs ? [info.procs] : [];
@@ -1390,18 +1496,30 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
             const procExe = String(p.exe || '').trim();
             if (procExe && validateWin32HostExe(procExe, ch)) {
               writeWin32HostExeCacheEntry(targetDir, ch, procExe, 'running-process');
-              if (ch === 'stable' && !stableExe) stableExe = procExe;
-              if (ch === 'insiders' && !insidersExe) insidersExe = procExe;
+              if (ch === 'stable' && !stableExplicit && (!stableExe || stableExe.toLowerCase() !== procExe.toLowerCase())) {
+                stableExe = procExe;
+                delete channelVersions.stable;
+              }
+              if (
+                ch === 'insiders' &&
+                !insidersExplicit &&
+                (!insidersExe || insidersExe.toLowerCase() !== procExe.toLowerCase())
+              ) {
+                insidersExe = procExe;
+                delete channelVersions.insiders;
+              }
             }
             // Strictly same-channel fallback — NEVER backfill an Insiders process with a Stable exe (or vice versa)!
             const sameChannelExe = ch === 'insiders' ? insidersExe : stableExe;
+            const cmdKnown = p.cmdKnown !== false;
             return {
               pid: Number(p.pid) || 0,
               channel: ch,
               appPath: '',
               exePath: procExe || sameChannelExe || '',
               cmd,
-              hasCdpFlag: /--remote-debugging-port(?:=|\s|$)/i.test(cmd)
+              hasCdpFlag: cmdKnown ? /--remote-debugging-port(?:=|\s|$)/i.test(cmd) : null,
+              ...(cmdKnown ? {} : { cmdProbeFallback: 'get-process' })
             };
           })
           .filter(
@@ -1989,7 +2107,20 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
                   protoSafe: window.__ag_i18n_dict ? Object.getPrototypeOf(window.__ag_i18n_dict) === null : false,
                   pillMounted: pills.length > 0,
                   pillCount: pills.length,
-                  pillText: primaryPill ? (primaryPill.textContent || null) : null
+                  pillText: primaryPill ? (primaryPill.textContent || null) : null,
+                  bridgeMode: window.__ag_v620_bridge_state ? (window.__ag_v620_bridge_state.mode || null) : null,
+                  hostNativeLocale: (document.documentElement && document.documentElement.lang) || null,
+                  domI18nSuspendedForNative: Boolean(
+                    window.__ag_i18n_dom_scanning_active === false &&
+                      document.documentElement &&
+                      document.documentElement.lang &&
+                      !/^en(?:-|$)/i.test(document.documentElement.lang)
+                  ),
+                  hostPluginThemeCachePresent: Boolean(
+                    (window.__ag_native_storage_mirror && window.__ag_native_storage_mirror['jetski.pluginThemePresetCache.v1']) ||
+                    (typeof localStorage !== 'undefined' && typeof Storage !== 'undefined' && Storage.prototype.getItem.call(localStorage, 'jetski.pluginThemePresetCache.v1')) ||
+                    (typeof document !== 'undefined' && document.querySelector && document.querySelector('[data-plugin-theme-wallpaper]:not([data-chuanban-bridge-wallpaper])'))
+                  )
                 };
               })()`,
               returnByValue: true
@@ -2374,10 +2505,30 @@ function inspectWindowsTaskXmlTriggers(rawXml) {
   return { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers };
 }
 
+function decodeWin32CliBuffer(buf) {
+  if (buf == null) return '';
+  if (typeof buf === 'string') return buf;
+  if (!Buffer.isBuffer(buf) || buf.length === 0) return '';
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return buf.toString('utf16le').replace(/^\uFEFF/, '');
+  }
+  if (buf.length >= 4 && buf.length % 2 === 0 && buf[1] === 0x00 && buf[3] === 0x00 && buf[0] !== 0x00) {
+    return buf.toString('utf16le');
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {}
+  try {
+    return new TextDecoder('gb18030').decode(buf);
+  } catch {}
+  return buf.toString('utf8');
+}
+
 function inspectWindowsKeepAliveTask(targetDir) {
   if (process.platform !== 'win32') return null;
   try {
     const ps = [
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
       "try {",
       "  $i = Get-ScheduledTaskInfo -TaskName 'AntigravityThemeDaemon' -ErrorAction Stop;",
       "  [pscustomobject]@{",
@@ -2390,7 +2541,7 @@ function inspectWindowsKeepAliveTask(targetDir) {
       "  [pscustomobject]@{ registered=$false; cimError=$_.Exception.Message } | ConvertTo-Json -Compress",
       "}"
     ].join(' ');
-    const infoRes = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+    const infoRes = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 8000
@@ -2407,12 +2558,13 @@ function inspectWindowsKeepAliveTask(targetDir) {
 
     // Always verify via zero-WMI schtasks /Query /XML so transient CIM/WMI failures (e.g. 0x800700a4) never misreport an active task as missing/policy-blocked.
     const queryRes = spawnSync('schtasks', ['/Query', '/TN', 'AntigravityThemeDaemon', '/XML'], {
-      encoding: 'utf8',
       windowsHide: true,
       timeout: 4000
     });
+    const queryStdout = decodeWin32CliBuffer(queryRes.stdout);
+    const queryStderr = decodeWin32CliBuffer(queryRes.stderr);
     if (queryRes.status !== 0) {
-      const queryErrText = String(queryRes.error?.message || queryRes.stderr || queryRes.stdout || '').trim();
+      const queryErrText = String(queryRes.error?.message || queryStderr || queryStdout || '').trim();
       const isSpawnOrTimeoutErr = Boolean(queryRes.error) || queryRes.status === null;
       const isAccessDenied = /access is denied|拒绝访问|アクセスが拒否/i.test(queryErrText);
       const queryExtra = queryErrText ? { queryError: queryErrText.slice(0, 240) } : {};
@@ -2465,7 +2617,7 @@ function inspectWindowsKeepAliveTask(targetDir) {
     }
 
     const { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers } =
-      inspectWindowsTaskXmlTriggers(queryRes.stdout);
+      inspectWindowsTaskXmlTriggers(queryStdout);
 
     const installScriptPath = path.join(targetDir || resolveDefaultTargetDir(), 'install.mjs');
     const warning = !taskEnabled
@@ -2943,6 +3095,12 @@ function buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarge
     observerActive,
     liveDictCount,
     uiLang,
+    hostNativeLocale: (st && st.hostNativeLocale) || 'en',
+    engineMode: isEnglishEdition
+      ? 'none'
+      : st && st.domI18nSuspendedForNative
+        ? 'official-native-bridged'
+        : 'patch-dom-observer',
     status,
     warning,
     remediation
@@ -3004,7 +3162,7 @@ async function runDoctor() {
       modifiedFiles: integrity.modified,
       ...(sourceSync && !sourceSync.sameDirectory ? { sourceSync } : {})
     },
-    officialPlugins: inspectBundledOfficialPlugins(targetDir),
+    officialPlugins: inspectBundledOfficialPlugins(targetDir, live),
     contextUsageIndicator: inspectHostContextUsageIndicatorState(targetDir),
     i18n: buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarget),
     keepAliveTask,
@@ -3456,8 +3614,37 @@ function syncBundledOfficialPlugins(
       }
     }
   }
+  for (const retiredName of RETIRED_OFFICIAL_PLUGINS) {
+    const retiredTargetDir = path.join(targetPluginsRoot, retiredName);
+    try {
+      if (fs.existsSync(retiredTargetDir)) {
+        const meta = readPluginJsonSafe(retiredTargetDir);
+        if (!meta || meta.name === retiredName) {
+          removeDirSafe(retiredTargetDir);
+        }
+      }
+    } catch {}
+  }
 
   const effectiveSourceRoot = fs.existsSync(targetPluginsRoot) ? targetPluginsRoot : srcPluginsRoot;
+  if (deployToHostConfig) {
+    for (const retiredName of RETIRED_OFFICIAL_PLUGINS) {
+      const retiredHostDest = path.join(hostPluginsRoot, retiredName);
+      try {
+        const st = fs.lstatSync(retiredHostDest);
+        if (st.isSymbolicLink()) {
+          fs.unlinkSync(retiredHostDest);
+          removed.push(retiredName);
+        } else if (st.isDirectory()) {
+          const meta = readPluginJsonSafe(retiredHostDest);
+          if (!meta || meta.name === retiredName) {
+            removeDirSafe(retiredHostDest);
+            removed.push(retiredName);
+          }
+        }
+      } catch {}
+    }
+  }
   if (deployToHostConfig && fs.existsSync(effectiveSourceRoot)) {
     fs.mkdirSync(hostPluginsRoot, { recursive: true });
     for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
@@ -3502,7 +3689,7 @@ function syncBundledOfficialPlugins(
 function removeBundledOfficialPlugins() {
   const hostPluginsRoot = resolveHostPluginsDir();
   const removed = [];
-  for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+  for (const pluginName of [...BUNDLED_OFFICIAL_PLUGINS, ...RETIRED_OFFICIAL_PLUGINS]) {
     const hostDest = path.join(hostPluginsRoot, pluginName);
     try {
       const st = fs.lstatSync(hostDest);
@@ -3680,7 +3867,7 @@ function inspectTokenAnalyticsSidecarHealth(targetInstallDir) {
   };
 }
 
-function inspectBundledOfficialPlugins(targetInstallDir) {
+function inspectBundledOfficialPlugins(targetInstallDir, live = null) {
   const hostPluginsRoot = resolveHostPluginsDir();
   const items = {};
   for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
@@ -3695,9 +3882,40 @@ function inspectBundledOfficialPlugins(targetInstallDir) {
       hostPath: hostMeta ? hostDir : null
     };
   }
+  const legacyThemeHostDir = path.join(hostPluginsRoot, 'chuanban-antigravity-themes');
+  const legacyThemePluginCleaned = !readPluginJsonSafe(legacyThemeHostDir);
+  let themeDelivery;
+  if (!live || !live.reachable || !live.state) {
+    themeDelivery = {
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'ready_window_offline',
+      activeChannel: null,
+      note: legacyThemePluginCleaned
+        ? '双层主题架构已就绪（船板高级主题走顶栏独立全栈引擎；官方 Preset 下拉菜单仅保留官方基础主题与 /theme 自定义壁纸）。当前未连接活动窗口。'
+        : '检测到旧版 chuanban-antigravity-themes 插件目录残留，请运行 node install.mjs install 自动清理以保持官方 Preset 菜单纯净。'
+    };
+  } else if (live.state.preset === 'native' || live.state.bridgeMode === 'native') {
+    themeDelivery = {
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'official_base_theme_active',
+      activeChannel: 'official-base-passthrough',
+      note: '当前处于「Antigravity 基础主题」模式，全局配色与壁纸由官方内置 Preset 及 /theme 自定义主题原生接管（船板右键菜单、IDE 跳转与配额遥测继续运行）。'
+    };
+  } else {
+    themeDelivery = {
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'advanced_theme_active',
+      activeChannel: 'cdp-advanced-engine',
+      note: '当前由「船板高级主题」全栈引擎独立接管（排版字体、6 级凹陷空间层次、火漆输入框与宣纸色板）；官方 Preset 下拉菜单已解耦专供官方基础主题与 /theme 自定义壁纸。'
+    };
+  }
   return {
     hostPluginsDir: hostPluginsRoot,
     plugins: items,
+    themeDelivery,
     sidecarDiagnostics: inspectTokenAnalyticsSidecarHealth(targetInstallDir)
   };
 }
@@ -4427,6 +4645,24 @@ async function runInstall() {
       const s = path.join(__dirname, docFile);
       const d = path.join(targetDir, docFile);
       if (fs.existsSync(s)) fs.copyFileSync(s, d);
+    }
+  }
+
+  // M1: 非沙盒默认安装或热升级时，若用户已在全局 skills 目录注册同名 Skill，则自动同步最新 SKILL.md，避免热升级后全局契约版本滞留
+  if (!isCustomSandboxTarget) {
+    const srcSkillFile = path.join(__dirname, 'SKILL.md');
+    if (fs.existsSync(srcSkillFile)) {
+      const pkgSkillName = readInstalledCoreManifest(__dirname)?.name || 'chuanban-antigravity-theme-patch';
+      for (const globalSkillPath of [
+        path.join(os.homedir(), '.gemini', 'config', 'skills', pkgSkillName, 'SKILL.md'),
+        path.join(os.homedir(), '.agents', 'skills', pkgSkillName, 'SKILL.md')
+      ]) {
+        try {
+          if (fs.existsSync(globalSkillPath) && !isSameTargetPath(path.dirname(globalSkillPath), __dirname)) {
+            fs.copyFileSync(srcSkillFile, globalSkillPath);
+          }
+        } catch {}
+      }
     }
   }
 
@@ -5868,6 +6104,468 @@ function isUpdateAvailableVersion(currentVer, candidateVer) {
   return compareFullSemver(candidateVer, currentVer) > 0;
 }
 
+const CLI_PLUGIN_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const CLI_GH_PLUGIN_REPO_RE = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})$/;
+const CLI_STRICT_PLUGIN_SEMVER_RE =
+  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z.-]+))?$/;
+const CLI_UNSAFE_HINT_CHARS_RE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\u2028\u2029\u115F\u1160\u3164\uFFA0]/u;
+const CLI_UNSAFE_NAME_CHARS_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\u2028\u2029\u115F\u1160\u3164\uFFA0]/gu;
+const CLI_SELF_REPO_SLUGS = new Set([
+  'anarcadia/chuanban-antigravity-theme-patch',
+  'anarcadia/chuanban-antigravity-theme'
+]);
+
+function parseStrictCliPluginSemver(verStr) {
+  if (typeof verStr !== 'string') return null;
+  const m = verStr.trim().match(CLI_STRICT_PLUGIN_SEMVER_RE);
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    prerelease: m[4] ? m[4].split('.') : [],
+    clean: `${m[1]}.${m[2]}.${m[3]}${m[4] ? `-${m[4]}` : ''}`
+  };
+}
+
+function isStrictCliPluginNewer(currentVer, candidateVer) {
+  const a = parseStrictCliPluginSemver(candidateVer);
+  const b = parseStrictCliPluginSemver(currentVer);
+  if (!a || !b) return false;
+  if (a.major !== b.major) return a.major > b.major;
+  if (a.minor !== b.minor) return a.minor > b.minor;
+  if (a.patch !== b.patch) return a.patch > b.patch;
+  const preA = a.prerelease;
+  const preB = b.prerelease;
+  if (preA.length === 0 && preB.length === 0) return false;
+  if (preA.length === 0) return true;
+  if (preB.length === 0) return false;
+  const len = Math.min(preA.length, preB.length);
+  for (let i = 0; i < len; i++) {
+    const sa = preA[i];
+    const sb = preB[i];
+    if (sa === sb) continue;
+    const numA = /^\d+$/.test(sa);
+    const numB = /^\d+$/.test(sb);
+    if (numA && numB) return Number(sa) > Number(sb);
+    if (numA !== numB) return !numA;
+    return sa > sb;
+  }
+  return preA.length > preB.length;
+}
+
+function parseCliPluginRepoSpec(rawRepo) {
+  if (typeof rawRepo !== 'string') return null;
+  let cleaned = rawRepo.trim();
+  if (!cleaned || /[\u0000-\u0020\u007F]/.test(cleaned)) return null;
+  if (/^https:\/\/github\.com\//i.test(cleaned)) {
+    try {
+      const u = new URL(cleaned);
+      if (u.protocol !== 'https:' || u.hostname !== 'github.com' || u.port || u.username || u.password) return null;
+      cleaned = u.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+    } catch {
+      return null;
+    }
+  } else {
+    cleaned = cleaned.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+  }
+  const m = cleaned.match(CLI_GH_PLUGIN_REPO_RE);
+  if (!m) return null;
+  const owner = m[1];
+  const repo = m[2];
+  if (repo === '.' || repo === '..' || repo.includes('..')) return null;
+  const slug = `${owner}/${repo}`;
+  if (CLI_SELF_REPO_SLUGS.has(slug.toLowerCase())) return null;
+  return { owner, repo, slug };
+}
+
+function normalizeCliUpdateHint(rawHint) {
+  if (typeof rawHint !== 'string') return null;
+  if (CLI_UNSAFE_HINT_CHARS_RE.test(rawHint)) return null;
+  const trimmed = rawHint.trim();
+  if (!trimmed || trimmed.length > 300) return null;
+  return trimmed;
+}
+
+function writeFileAtomicCli(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  fs.writeFileSync(tmpPath, content, 'utf8');
+  atomicRenameWithWinRetrySync(tmpPath, targetPath);
+}
+
+function loadPluginRegistryPreservingShape(registryPath) {
+  if (!fs.existsSync(registryPath)) {
+    return { exists: false, shape: 'map', rootMeta: Object.create(null), entries: [] };
+  }
+  const st = fs.statSync(registryPath);
+  if (!st.isFile()) {
+    throw new Error('user/plugins.json is not a regular file');
+  }
+  if (st.size > 65536) {
+    throw new Error('user/plugins.json exceeds 64KB size limit');
+  }
+  const rawText = fs.readFileSync(registryPath, 'utf8').replace(/^\uFEFF/, '');
+  if (!rawText.trim()) {
+    return { exists: true, shape: 'map', rootMeta: Object.create(null), entries: [] };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    throw new Error(`Refusing to overwrite malformed user/plugins.json (${err?.message || String(err)})`);
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('user/plugins.json root must be a JSON object or array');
+  }
+
+  const isForbiddenKey = (k) => k === '__proto__' || k === 'constructor' || k === 'prototype';
+  const rootMeta = Object.create(null);
+
+  if (Array.isArray(parsed)) {
+    const entries = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const it = parsed[i];
+      if (!it || typeof it !== 'object' || Array.isArray(it) || typeof it.id !== 'string' || !it.id.trim()) {
+        throw new Error(`Invalid array item at index ${i} in user/plugins.json (missing string "id")`);
+      }
+      const id = it.id.trim();
+      if (isForbiddenKey(id)) continue;
+      entries.push([id, it]);
+    }
+    return { exists: true, shape: 'array', rootMeta, entries };
+  }
+
+  if (Object.prototype.hasOwnProperty.call(parsed, 'plugins')) {
+    const sub = parsed.plugins;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (k === 'plugins' || isForbiddenKey(k)) continue;
+      rootMeta[k] = v;
+    }
+    if (Array.isArray(sub)) {
+      const entries = [];
+      for (let i = 0; i < sub.length; i++) {
+        const it = sub[i];
+        if (!it || typeof it !== 'object' || Array.isArray(it) || typeof it.id !== 'string' || !it.id.trim()) {
+          throw new Error(`Invalid plugins[${i}] item in user/plugins.json (missing string "id")`);
+        }
+        const id = it.id.trim();
+        if (isForbiddenKey(id)) continue;
+        entries.push([id, it]);
+      }
+      return { exists: true, shape: 'wrapped-array', rootMeta, entries };
+    }
+    if (sub && typeof sub === 'object') {
+      const entries = [];
+      for (const [k, v] of Object.entries(sub)) {
+        if (isForbiddenKey(k)) continue;
+        if (k.startsWith('_') || k.startsWith('$')) {
+          entries.push([k, v]);
+          continue;
+        }
+        if (!v || typeof v !== 'object' || Array.isArray(v)) {
+          throw new Error(`Invalid plugin entry "${k}" in user/plugins.json`);
+        }
+        entries.push([k, v]);
+      }
+      return { exists: true, shape: 'wrapped-map', rootMeta, entries };
+    }
+    throw new Error('user/plugins.json "plugins" property must be an object or array');
+  }
+
+  const entries = [];
+  for (const [k, v] of Object.entries(parsed)) {
+    if (isForbiddenKey(k)) continue;
+    if (k.startsWith('_') || k.startsWith('$')) {
+      rootMeta[k] = v;
+      continue;
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      throw new Error(`Invalid plugin entry "${k}" in user/plugins.json`);
+    }
+    entries.push([k, v]);
+  }
+  return { exists: true, shape: 'map', rootMeta, entries };
+}
+
+function serializePluginRegistryPreservingShape(shape, rootMeta, entries) {
+  if (shape === 'array') {
+    const arr = entries.map(([k, v]) => ({
+      id: k,
+      ...Object.fromEntries(Object.entries(v).filter(([fk]) => fk !== 'id'))
+    }));
+    return JSON.stringify(arr, null, 2) + '\n';
+  }
+  if (shape === 'wrapped-array') {
+    const out = Object.assign({}, rootMeta);
+    out.plugins = entries.map(([k, v]) => ({
+      id: k,
+      ...Object.fromEntries(Object.entries(v).filter(([fk]) => fk !== 'id'))
+    }));
+    return JSON.stringify(out, null, 2) + '\n';
+  }
+  if (shape === 'wrapped-map') {
+    const out = Object.assign({}, rootMeta);
+    const sub = {};
+    for (const [k, v] of entries) sub[k] = v;
+    out.plugins = sub;
+    return JSON.stringify(out, null, 2) + '\n';
+  }
+  const out = Object.assign({}, rootMeta);
+  for (const [k, v] of entries) out[k] = v;
+  return JSON.stringify(out, null, 2) + '\n';
+}
+
+function buildDoctorCommunityPluginsSection(targetDir, updateCheckEnabled = true) {
+  let pluginUpdateCheckEnabled = Boolean(updateCheckEnabled);
+  const userCfgPath = path.join(targetDir, 'user', 'config.json');
+  if (fs.existsSync(userCfgPath)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(userCfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (cfg?.modules && cfg.modules.pluginUpdateCheck === false) {
+        pluginUpdateCheckEnabled = false;
+      }
+    } catch {}
+  }
+  const registryPath = path.join(targetDir, 'user', 'plugins.json');
+  const cachePath = path.join(targetDir, '.cache', 'plugin-updates.json');
+  const warnings = [];
+  const items = [];
+  const seenIds = new Set();
+
+  if (fs.existsSync(registryPath)) {
+    try {
+      const st = fs.statSync(registryPath);
+      if (st.size > 65536) {
+        warnings.push('user/plugins.json exceeds 64KB limit and was ignored');
+      } else if (st.size > 0) {
+        const parsed = JSON.parse(fs.readFileSync(registryPath, 'utf8').replace(/^\uFEFF/, ''));
+        const entries = [];
+        if (Array.isArray(parsed)) {
+          for (const it of parsed) {
+            if (it && typeof it === 'object' && typeof it.id === 'string') entries.push([it.id, it]);
+          }
+        } else if (parsed && typeof parsed === 'object') {
+          if (Array.isArray(parsed.plugins)) {
+            for (const it of parsed.plugins) {
+              if (it && typeof it === 'object' && typeof it.id === 'string') entries.push([it.id, it]);
+            }
+          } else {
+            const container =
+              parsed.plugins && typeof parsed.plugins === 'object' && !Array.isArray(parsed.plugins)
+                ? parsed.plugins
+                : parsed;
+            for (const [k, v] of Object.entries(container)) {
+              if (k === 'plugins' && container === parsed) continue;
+              entries.push([k, v]);
+            }
+          }
+        }
+        for (const [rawId, rawEntry] of entries) {
+          const id = String(rawId || '').trim();
+          if (!id || id.startsWith('_') || id.startsWith('$')) continue;
+          if (!CLI_PLUGIN_ID_RE.test(id) || id === '__proto__' || id === 'constructor' || id === 'prototype') {
+            warnings.push(`Invalid plugin id "${id}"`);
+            continue;
+          }
+          if (seenIds.has(id) || items.length >= 16) continue;
+          if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+            warnings.push(`Invalid entry object for "${id}"`);
+            continue;
+          }
+          if (rawEntry.enabled === false) continue;
+          const repoSpec = parseCliPluginRepoSpec(rawEntry.repo);
+          if (!repoSpec) {
+            warnings.push(`Invalid GitHub owner/repo for "${id}"`);
+            continue;
+          }
+          const rawVer = typeof rawEntry.version === 'string' ? rawEntry.version.trim() : '';
+          const parsedVer = parseStrictCliPluginSemver(rawVer);
+          if (!parsedVer) {
+            warnings.push(`Invalid semver version for "${id}"`);
+            continue;
+          }
+          seenIds.add(id);
+          const cleanName =
+            typeof rawEntry.name === 'string'
+              ? rawEntry.name.replace(CLI_UNSAFE_NAME_CHARS_GLOBAL_RE, ' ').trim()
+              : '';
+          items.push({
+            id,
+            name: (cleanName || id).slice(0, 80),
+            currentVersion: parsedVer.clean,
+            repo: repoSpec.slug,
+            updateHint: normalizeCliUpdateHint(rawEntry.updateHint)
+          });
+        }
+      }
+    } catch (err) {
+      warnings.push(`Failed to parse user/plugins.json: ${err?.message || String(err)}`);
+    }
+  }
+
+  let cacheObj = null;
+  if (fs.existsSync(cachePath)) {
+    try {
+      cacheObj = JSON.parse(fs.readFileSync(cachePath, 'utf8').replace(/^\uFEFF/, ''));
+    } catch {}
+  }
+  const cacheItems = cacheObj && cacheObj.items && typeof cacheObj.items === 'object' ? cacheObj.items : {};
+  let updatesAvailable = 0;
+  const enriched = items.map((it) => {
+    const c = Object.prototype.hasOwnProperty.call(cacheItems, it.id) ? cacheItems[it.id] : null;
+    const sameRepo = !c || !c.repo || String(c.repo).toLowerCase() === it.repo.toLowerCase();
+    const parsedLatest = sameRepo && c && typeof c.latestVersion === 'string' ? parseStrictCliPluginSemver(c.latestVersion) : null;
+    const parsedDismissed =
+      sameRepo && c && typeof c.dismissedVersion === 'string' ? parseStrictCliPluginSemver(c.dismissedVersion) : null;
+    const latestVersion = parsedLatest ? parsedLatest.clean : null;
+    const dismissedVersion = parsedDismissed ? parsedDismissed.clean : null;
+    const available = Boolean(latestVersion && isStrictCliPluginNewer(it.currentVersion, latestVersion));
+    const dismissed = Boolean(available && dismissedVersion && dismissedVersion === latestVersion);
+    if (available && !dismissed) updatesAvailable += 1;
+    return {
+      ...it,
+      latestVersion,
+      available,
+      dismissed,
+      checkedAt: sameRepo && c && typeof c.checkedAt === 'string' ? c.checkedAt : null
+    };
+  });
+
+  return {
+    enabled: pluginUpdateCheckEnabled,
+    registryExists: fs.existsSync(registryPath),
+    registeredCount: enriched.length,
+    updatesAvailable,
+    checkedAt: cacheObj && typeof cacheObj.checkedAt === 'string' ? cacheObj.checkedAt : null,
+    items: enriched,
+    ...(warnings.length > 0 ? { warnings } : {})
+  };
+}
+
+function runRegisterCommunityPlugin() {
+  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const rawId = String(getArg('--id', '') || '').trim();
+  const rawName = String(getArg('--name', '') || '')
+    .replace(CLI_UNSAFE_NAME_CHARS_GLOBAL_RE, ' ')
+    .trim();
+  const rawVer = String(getArg('--version', '') || '').trim();
+  const rawRepo = String(getArg('--repo', '') || '').trim();
+  const rawHint = getArg('--update-hint', null);
+
+  if (
+    !CLI_PLUGIN_ID_RE.test(rawId) ||
+    rawId.startsWith('_') ||
+    rawId.startsWith('$') ||
+    rawId === '__proto__' ||
+    rawId === 'constructor' ||
+    rawId === 'prototype'
+  ) {
+    console.error(JSON.stringify({ ok: false, error: 'Invalid --id (must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$)' }));
+    process.exit(1);
+  }
+  const repoSpec = parseCliPluginRepoSpec(rawRepo);
+  if (!repoSpec) {
+    console.error(JSON.stringify({ ok: false, error: 'Invalid --repo (must be strict GitHub <owner>/<repo>)' }));
+    process.exit(1);
+  }
+  const parsedVer = parseStrictCliPluginSemver(rawVer);
+  if (!parsedVer) {
+    console.error(JSON.stringify({ ok: false, error: 'Invalid --version (must be strict SemVer e.g. 1.0.1)' }));
+    process.exit(1);
+  }
+  let updateHint = null;
+  if (rawHint !== null) {
+    updateHint = normalizeCliUpdateHint(String(rawHint));
+    if (String(rawHint).trim() && !updateHint) {
+      console.error(
+        JSON.stringify({
+          ok: false,
+          error: 'Invalid --update-hint (must be single-line <= 300 chars without control, zero-width, or bidi characters)'
+        })
+      );
+      process.exit(1);
+    }
+  }
+
+  const registryPath = path.join(targetDir, 'user', 'plugins.json');
+  let loaded;
+  try {
+    loaded = loadPluginRegistryPreservingShape(registryPath);
+  } catch (err) {
+    console.error(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+    process.exit(1);
+  }
+
+  const pluginEntries = loaded.entries.filter(([k]) => !k.startsWith('_') && !k.startsWith('$'));
+  const existingIdx = loaded.entries.findIndex(([k]) => k === rawId);
+  if (existingIdx === -1 && pluginEntries.length >= 16) {
+    console.error(JSON.stringify({ ok: false, error: 'Maximum of 16 registered community plugins reached' }));
+    process.exit(1);
+  }
+
+  const entry = {
+    name: (rawName || rawId).slice(0, 80),
+    version: parsedVer.clean,
+    repo: repoSpec.slug,
+    checkStrategy: 'github-release-redirect',
+    ...(updateHint ? { updateHint } : {})
+  };
+  const nextEntries = [...loaded.entries];
+  if (existingIdx >= 0) {
+    nextEntries[existingIdx] = [rawId, entry];
+  } else {
+    nextEntries.push([rawId, entry]);
+  }
+  writeFileAtomicCli(registryPath, serializePluginRegistryPreservingShape(loaded.shape, loaded.rootMeta, nextEntries));
+  console.log(JSON.stringify({ ok: true, action: 'register-plugin', id: rawId, registryPath, entry }, null, 2));
+}
+
+function runUnregisterCommunityPlugin() {
+  const targetDir = path.resolve(getArg('--target-dir', resolveDefaultTargetDir()));
+  const rawId = String(getArg('--id', '') || '').trim();
+  if (!CLI_PLUGIN_ID_RE.test(rawId) || rawId === '__proto__' || rawId === 'constructor' || rawId === 'prototype') {
+    console.error(JSON.stringify({ ok: false, error: 'Invalid --id' }));
+    process.exit(1);
+  }
+  const registryPath = path.join(targetDir, 'user', 'plugins.json');
+  if (!fs.existsSync(registryPath)) {
+    console.log(JSON.stringify({ ok: true, action: 'unregister-plugin', id: rawId, removed: false, registryPath }, null, 2));
+    return;
+  }
+
+  let loaded;
+  try {
+    loaded = loadPluginRegistryPreservingShape(registryPath);
+  } catch (err) {
+    console.error(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+    process.exit(1);
+  }
+
+  let removed = false;
+  const nextEntries = [];
+  for (const [k, v] of loaded.entries) {
+    if (k === rawId) {
+      removed = true;
+      continue;
+    }
+    nextEntries.push([k, v]);
+  }
+
+  if (removed) {
+    const remainingPlugins = nextEntries.filter(([k]) => !k.startsWith('_') && !k.startsWith('$'));
+    const hasMetaKeys =
+      Object.keys(loaded.rootMeta).length > 0 || nextEntries.some(([k]) => k.startsWith('_') || k.startsWith('$'));
+    if (remainingPlugins.length === 0 && !hasMetaKeys) {
+      fs.unlinkSync(registryPath);
+    } else {
+      writeFileAtomicCli(registryPath, serializePluginRegistryPreservingShape(loaded.shape, loaded.rootMeta, nextEntries));
+    }
+  }
+  console.log(JSON.stringify({ ok: true, action: 'unregister-plugin', id: rawId, removed, registryPath }, null, 2));
+}
+
 function buildDoctorUpdateSection(targetDir, env = null) {
   const manifest = readInstalledCoreManifest(targetDir);
   const current = manifest?.version ? String(manifest.version) : null;
@@ -5919,7 +6617,8 @@ function buildDoctorUpdateSection(targetDir, env = null) {
     checkedAt: cache?.checkedAt || null,
     source: cache?.source || null,
     releaseUrl: cache?.releaseUrl || GITHUB_RELEASES_LATEST_URL,
-    upgradeCommand: `node ${formatCliPathArg(path.join(targetDir, 'install.mjs'))} upgrade`
+    upgradeCommand: `node ${formatCliPathArg(path.join(targetDir, 'install.mjs'))} upgrade`,
+    communityPlugins: buildDoctorCommunityPluginsSection(targetDir, updateCheckEnabled)
   };
 }
 
@@ -8593,6 +9292,12 @@ switch (subcommand) {
   case 'uninstall':
     await runUninstall();
     break;
+  case 'register-plugin':
+    runRegisterCommunityPlugin();
+    break;
+  case 'unregister-plugin':
+    runUnregisterCommunityPlugin();
+    break;
   default:
     console.log(`Usage:
   node install.mjs install          [--channel auto|stable|insiders] [--preset native|morandi|absolutely|meadow|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm|forest-night] [--sync-user] [--with-launcher] [--app-exe <path>]
@@ -8607,6 +9312,8 @@ switch (subcommand) {
   node install.mjs verify           [--safe-mode] [--channel auto|stable|insiders]
   node install.mjs rollback
   node install.mjs uninstall
+  node install.mjs register-plugin  --id <id> --version <x.y.z> --repo <owner/repo> [--name <title>] [--update-hint <cmd>]
+  node install.mjs unregister-plugin --id <id>
   node install.mjs build-manifest
   node install.mjs pack             [--update-bundle]`);
     break;

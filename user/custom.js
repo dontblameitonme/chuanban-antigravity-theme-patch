@@ -10,6 +10,8 @@
 ((ctx) => {
   const FONT_PROPS = [
     '--vscode-font-family',
+    '--vscode-editor-font-family',
+    '--terminal-font-family',
     '--editor-font-family',
     '--font-sans',
     '--font-mono',
@@ -79,6 +81,10 @@
             changed = true;
           }
         }
+        if ((rule.style.getPropertyValue('animation') || '').includes('ag-xterm-probe')) {
+          rule.style.removeProperty('animation');
+          changed = true;
+        }
         if (rule.cssRules && rule.cssRules.length > 0 && stripCustomOverrides(rule)) {
           changed = true;
         }
@@ -128,6 +134,11 @@
   }
 
   applyCleanOverrides();
+  if (typeof window.__ag_sync_xterm_fonts_fn === 'function') {
+    try {
+      window.__ag_sync_xterm_fonts_fn(true);
+    } catch {}
+  }
 
   function translateSidebarTokenLabel() {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

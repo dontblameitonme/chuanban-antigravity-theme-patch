@@ -18,6 +18,8 @@ body[data-agy-font] :where(.font-sans) {
   --vscode-font-family: var(--font-sans) !important;
   --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', '等距更纱黑体 Slab SC', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace !important;
   --font-mono: var(--editor-font-family) !important;
+  --vscode-editor-font-family: var(--font-mono) !important;
+  --terminal-font-family: var(--font-mono) !important;
   --default-font-family: var(--font-sans) !important;
   --default-mono-font-family: var(--font-mono) !important;
   --font-family: var(--font-sans) !important;
@@ -101,6 +103,8 @@ html[data-ag-os="win32"] body[data-agy-font] :where(.font-sans) {
   --vscode-font-family: var(--font-sans) !important;
   --editor-font-family: 'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', 'Microsoft YaHei', ui-monospace, monospace !important;
   --font-mono: var(--editor-font-family) !important;
+  --vscode-editor-font-family: var(--font-mono) !important;
+  --terminal-font-family: var(--font-mono) !important;
   --default-font-family: var(--font-sans) !important;
   --default-mono-font-family: var(--font-mono) !important;
   --font-family: var(--font-sans) !important;
@@ -359,6 +363,26 @@ code, pre, kbd, samp, .font-mono, code[class*="language-"], pre[class*="language
   font-variation-settings: normal !important;
 }
 
+/* Issue #104: zero-cost mount sentinel to sync xterm.js options.fontFamily without MutationObserver.
+ * Only override .xterm-rows AFTER JS updates term.options.fontFamily (`data-ag-xterm-font="1"`) so xterm's
+ * DOM-renderer WidthCache/cursor geometry stays 100% aligned with rendered glyphs (never misaligns if Fiber misses). */
+@keyframes ag-xterm-probe {
+  from {
+    opacity: 0.9999;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.xterm {
+  animation: ag-xterm-probe 1ms linear 1;
+}
+
+.xterm[data-ag-xterm-font="1"] .xterm-rows {
+  font-family: var(--font-mono) !important;
+}
+
 /* Non-file inline reference pills stay on UI Sans */
 .inline-pill:not([data-uri^="file:"]):not([data-uri^="vscode-"]):not([href^="file:"]):not([href^="vscode-"]),
 .inline-pill:not([data-uri^="file:"]):not([data-uri^="vscode-"]):not([href^="file:"]):not([href^="vscode-"]) .select-text {
@@ -397,7 +421,7 @@ html[data-ag-os="win32"] #antigravity\.agentSidePanelInputBox .surface-composer-
 html[data-ag-os="win32"] [data-composer],
 html[data-ag-os="win32"] .ProseMirror,
 html[data-ag-os="win32"] .ProseMirror :is(p, span) {
-  font-family: 'Sarasa Mono Slab SC', 'Anthropic Mono', 'Anthropic Mono Web', ui-monospace, 'Microsoft YaHei UI', 'Microsoft YaHei', monospace !important;
+  font-family: 'Sarasa Mono Slab SC', 'Anthropic Mono', 'Anthropic Mono Web', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', 'Microsoft YaHei', ui-monospace, monospace !important;
 }
 
 :is(#antigravity\.agentSidePanelInputBox, [id="antigravity.agentSidePanelInputBox"]) [data-lexical-editor="true"],
@@ -561,4 +585,53 @@ html[data-ag-font-mode="native"] [data-composer],
 html[data-ag-font-mode="native"] .ProseMirror,
 html[data-ag-font-mode="native"] .ProseMirror :is(p, span) {
   font-family: var(--font-sans) !important;
+}
+
+/* Antigravity 2.41.x+ Semantic Highlight / Raised Card / Editor Selection Tokens (prevents native cold-white/cold-blue bleed) */
+html:not([data-ag-preset="native"]):not([data-ag-theme-mode="dark"]),
+html:not([data-ag-preset="native"]):not([data-ag-theme-mode="dark"]) body {
+  --glass-highlight: color-mix(in srgb, var(--card, #FAF8F3) 82%, transparent) !important;
+  --editor-selection-background: color-mix(in srgb, var(--link, #3F6E7A) 22%, transparent) !important;
+  --editor-comment-selection-background: color-mix(in srgb, var(--link, #3F6E7A) 13%, transparent) !important;
+}
+html:not([data-ag-preset="native"]):not([data-ag-theme-mode="dark"]) body[data-agy-theme] .agy-sidebar-raised {
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px var(--card-border, rgb(54 49 43 / 0.14)),
+    0 1px 2px rgb(36 34 31 / 0.06) !important;
+}
+html:not([data-ag-preset="native"]):not([data-ag-theme-mode="dark"]) body[data-agy-theme] .agy-sidebar-raised:hover {
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px var(--border, rgb(54 49 43 / 0.22)),
+    0 1px 3px rgb(36 34 31 / 0.1) !important;
+}
+html:not([data-ag-preset="native"])[data-ag-theme-mode="dark"],
+html:not([data-ag-preset="native"])[data-ag-theme-mode="dark"] body {
+  --glass-highlight: color-mix(in srgb, var(--foreground, #F3F0E4) 7.5%, transparent) !important;
+  --editor-selection-background: color-mix(in srgb, var(--primary, #C86D51) 26%, transparent) !important;
+  --editor-comment-selection-background: color-mix(in srgb, var(--primary, #C86D51) 16%, transparent) !important;
+}
+html:not([data-ag-preset="native"])[data-ag-theme-mode="dark"] body[data-agy-theme] .agy-sidebar-raised {
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px var(--card-border, rgb(255 255 255 / 0.08)),
+    0 1px 2px rgb(0 0 0 / 0.24) !important;
+}
+html:not([data-ag-preset="native"])[data-ag-theme-mode="dark"] body[data-agy-theme] .agy-sidebar-raised:hover {
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px var(--border, rgb(255 255 255 / 0.14)),
+    0 1px 3px rgb(0 0 0 / 0.34) !important;
+}
+
+/* Antigravity 2.43.0+ Two-Tier Theme Isolation & Title Menu Bar Token Alignment:
+ * Hide any non-Chuanban official/custom base theme wallpaper while a Chuanban Advanced Theme is active
+ * so warm-paper contrast stays 100% pure; switching to `[A]` (`data-ag-preset="native"`) reveals it immediately. */
+html:not([data-ag-preset="native"]) [data-plugin-theme-wallpaper]:not([data-chuanban-bridge-wallpaper]) {
+  display: none !important;
+}
+html:not([data-ag-preset="native"]),
+html:not([data-ag-preset="native"]) body {
+  --menu-border: var(--border) !important;
 }

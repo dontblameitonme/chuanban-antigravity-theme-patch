@@ -171,7 +171,7 @@
       rowLabel: '界面语言',
       enTooltip: '英文原版',
       themeTooltips: {
-        native: '原版配色',
+        native: 'Antigravity 基础主题（释放给下方官方 Preset 与 /theme 自定义壁纸）',
         absolutely: 'Absolutely！',
         morandi: '莫兰迪色',
         meadow: '草墨石砚',
@@ -181,6 +181,21 @@
         warmDark: '暖纸深色',
         onyx: '深色'
       },
+      advThemeBadge: '高级主题',
+      advThemeBaseActiveBadge: 'Antigravity 基础主题',
+      advThemeSubDesc: '船板全栈排版、凹陷空间层次与专属控件质感；切至「Antigravity 基础主题」启用下方官方预设与 /theme 壁纸',
+      advThemeBaseActiveSubDesc: '当前使用下方官方预设与 /theme 壁纸；点击右侧任意船板图标即可切回船板高级主题',
+      baseThemeBadge: '官方基础主题',
+      baseThemeActiveBadge: '当前生效中',
+      baseThemeYieldedDesc:
+        '当前由上方「船板高级主题」接管全局配色与质感。修改下方官方 Preset / 色值或点击右侧按钮，将自动切至「Antigravity 基础主题」以启用官方预设与 /theme 自定义壁纸。',
+      baseThemeActiveDesc:
+        '已交由官方基础预设与 /theme 自定义壁纸接管（船板右键菜单、IDE 跳转与配额遥测仍保持运行）；点击上方任意船板图标即可切回高级主题。',
+      baseThemeSwitchBtn: '切至 Antigravity 基础主题',
+      langOfficialBridgeNote: '已联动官方原生多语言引擎（零 DOM 扫描开销）',
+      usageTokenCardTitle: '本地 Token 深度统计大盘',
+      usageTokenCardDesc: '只读解析本机会话 SQLite 数据库：26 周热力图、逐模型与配额池归因、子 Agent 消耗及等效 API 成本估算（零后台轮询）',
+      usageTokenCardBtn: '打开 Token 统计 ↗',
       extHeading: '本地扩展',
       tokenTab: 'Token 统计',
       claudePoolTitle: 'Claude 与 GPT-OSS 共享配额池',
@@ -224,7 +239,17 @@
       updateChangelogBtn: '更新内容',
       updateHideChangelogBtn: '收起内容',
       updateReleaseBtn: '发布页',
-      updateDismissBtn: '忽略此版本'
+      updateDismissBtn: '忽略此版本',
+      pluginUpdateTitle: '社区扩展更新',
+      pluginUpdateCountBadge: '{n} 项可更新',
+      pluginUpdateReadOnlyNote: '只读版本比对（绝不自动下载或执行外部代码）；上方指令由已登记扩展自声明，复制后请核对再执行',
+      pluginUpdateCopyCmdBtn: '复制更新指令',
+      pluginUpdateReleaseBtn: '发布页 ↗',
+      pluginUpdateDismissBtn: '忽略',
+      pluginUpdateAllLatestSuffix: ' · 已登记 {n} 个社区扩展（均已是最新）',
+      pluginUpdateUncheckedSuffix: ' · 已登记 {n} 个社区扩展（待检查）',
+      pluginUpdateIgnoredSuffix: ' · {n} 个扩展更新已忽略',
+      pluginUpdateRestoreBtn: '恢复扩展提醒'
     },
     ja: {
       btnLabel: '日本語',
@@ -232,7 +257,7 @@
       rowLabel: '表示言語',
       enTooltip: 'Original English',
       themeTooltips: {
-        native: '純正テーマ',
+        native: 'Antigravity ベーステーマ（下部の公式 Preset と /theme 壁紙を使用）',
         absolutely: 'Absolutely!',
         morandi: 'モランディ',
         meadow: '草墨石硯',
@@ -242,6 +267,21 @@
         warmDark: '暖色ダーク',
         onyx: 'ダーク'
       },
+      advThemeBadge: '高度なテーマ',
+      advThemeBaseActiveBadge: 'Antigravity ベーステーマ',
+      advThemeSubDesc: '組版エンジン・空間陰影・専用UI質感；「Antigravity ベーステーマ」で下部の公式 Preset と /theme 壁紙に切替',
+      advThemeBaseActiveSubDesc: '下部の公式 Preset と /theme 壁紙が有効です；右の船板アイコンでいつでも高度なテーマに戻せます',
+      baseThemeBadge: '公式ベーステーマ',
+      baseThemeActiveBadge: '有効中',
+      baseThemeYieldedDesc:
+        '現在は上部の高度なテーマが配色を管理しています。下部の公式 Preset／色を変更するか右のボタンを押すと自動的に「Antigravity ベーステーマ」へ切り替わります。',
+      baseThemeActiveDesc:
+        '公式ベースプリセットと /theme カスタム壁紙が有効です（右クリックメニュー・IDE連携・クォータ統計は継続稼働）。上部のアイコンでいつでも戻せます。',
+      baseThemeSwitchBtn: 'Antigravity ベーステーマへ切替',
+      langOfficialBridgeNote: '公式ネイティブ多言語エンジンと連動中（DOM走査ゼロ）',
+      usageTokenCardTitle: 'ローカル Token 統計ダッシュボード',
+      usageTokenCardDesc: 'ローカル SQLite 会話DBを読み取り専用解析：26週ヒートマップ・モデル別帰属・サブエージェント消費・APIコスト試算',
+      usageTokenCardBtn: 'Token 統計を開く ↗',
       extHeading: 'ローカル拡張',
       tokenTab: 'Token 統計',
       claudePoolTitle: 'Claude と GPT-OSS の共有クォータプール',
@@ -285,14 +325,24 @@
       updateChangelogBtn: '変更内容',
       updateHideChangelogBtn: '閉じる',
       updateReleaseBtn: 'リリース',
-      updateDismissBtn: 'この版をスキップ'
+      updateDismissBtn: 'この版をスキップ',
+      pluginUpdateTitle: 'コミュニティ拡張の更新',
+      pluginUpdateCountBadge: '{n} 件の更新',
+      pluginUpdateReadOnlyNote: '読み取り専用の版数確認（外部コードの自動取得・実行はしません）。上記コマンドは拡張自身の宣言値のため確認後に実行してください',
+      pluginUpdateCopyCmdBtn: '更新コマンドをコピー',
+      pluginUpdateReleaseBtn: 'リリース ↗',
+      pluginUpdateDismissBtn: 'スキップ',
+      pluginUpdateAllLatestSuffix: ' · 拡張 {n} 件登録済み（すべて最新）',
+      pluginUpdateUncheckedSuffix: ' · 拡張 {n} 件登録済み（未確認）',
+      pluginUpdateIgnoredSuffix: ' · 拡張更新 {n} 件を非表示中',
+      pluginUpdateRestoreBtn: '拡張通知を再表示'
     }
   };
   const EN_UI_STRINGS = {
     rowLabel: 'Language',
     enTooltip: 'Original English',
     themeTooltips: {
-      native: 'Original Theme',
+      native: 'Antigravity Base Theme (yields to official Preset & /theme wallpapers below)',
       absolutely: 'Absolutely!',
       morandi: 'Morandi',
       meadow: 'Meadow Inkstone',
@@ -302,6 +352,21 @@
       warmDark: 'Warm Dark',
       onyx: 'Dark'
     },
+    advThemeBadge: 'Advanced',
+    advThemeBaseActiveBadge: 'Antigravity Base Theme',
+    advThemeSubDesc: 'Editorial typography, recessed spatial depth & custom surfaces; switch to Antigravity Base Theme for official presets & /theme wallpapers',
+    advThemeBaseActiveSubDesc: 'Using official presets & /theme wallpapers below; click any Chuanban icon on the right to return to Advanced Themes',
+    baseThemeBadge: 'Official Base Theme',
+    baseThemeActiveBadge: 'Active',
+    baseThemeYieldedDesc:
+      'Colors & surfaces are currently managed by Chuanban Advanced Theme above. Selecting an official Preset / color below or clicking Switch activates Antigravity Base Theme for official presets & /theme wallpapers.',
+    baseThemeActiveDesc:
+      'Managed by official base presets & /theme custom wallpapers (Chuanban context menus, IDE jump & quota telemetry remain active); click any Chuanban icon above to return to Advanced Themes.',
+    baseThemeSwitchBtn: 'Switch to Antigravity Base Theme',
+    langOfficialBridgeNote: 'Bridged to native official i18n engine (zero DOM scan overhead)',
+    usageTokenCardTitle: 'Local Token Analytics Dashboard',
+    usageTokenCardDesc: 'Read-only local SQLite telemetry: 26-week heatmap, per-model & quota-pool attribution, subagent breakdown & offline API cost estimation',
+    usageTokenCardBtn: 'Open Token Analytics ↗',
     extHeading: 'Local Extensions',
     tokenTab: 'Token Analytics',
     claudePoolTitle: 'Shared quota pool for Claude & GPT-OSS',
@@ -345,26 +410,69 @@
     updateChangelogBtn: 'Changelog',
     updateHideChangelogBtn: 'Hide Details',
     updateReleaseBtn: 'Release Page',
-    updateDismissBtn: 'Ignore Version'
+    updateDismissBtn: 'Ignore Version',
+    pluginUpdateTitle: 'Community Plugin Updates',
+    pluginUpdateCountBadge: '{n} available',
+    pluginUpdateReadOnlyNote: 'Read-only version check (never auto-fetches or executes remote code); command above is self-declared by the registered plugin—review before running',
+    pluginUpdateCopyCmdBtn: 'Copy Update Cmd',
+    pluginUpdateReleaseBtn: 'Release ↗',
+    pluginUpdateDismissBtn: 'Ignore',
+    pluginUpdateAllLatestSuffix: ' · {n} community plugin(s) up to date',
+    pluginUpdateUncheckedSuffix: ' · {n} community plugin(s) registered',
+    pluginUpdateIgnoredSuffix: ' · {n} plugin update(s) ignored',
+    pluginUpdateRestoreBtn: 'Show Ignored Plugins'
   };
+
+  function getHostNativeLocale() {
+    try {
+      const uiLang = window.chrome?.i18n?.getUILanguage?.();
+      if (typeof uiLang === 'string' && uiLang.trim()) return uiLang.trim();
+    } catch (e) {}
+    try {
+      const docLang = document.documentElement?.getAttribute('lang');
+      if (typeof docLang === 'string' && docLang.trim()) return docLang.trim();
+    } catch (e) {}
+    return 'en';
+  }
+
+  function hasHostOfficialI18nEngine() {
+    return Boolean(
+      typeof window !== 'undefined' &&
+        typeof window.chrome?.i18n?.getMessage === 'function' &&
+        typeof window.chrome?.i18n?.getUILanguage === 'function'
+    );
+  }
+
+  function isHostNativeNonEnLocale() {
+    const loc = getHostNativeLocale().toLowerCase();
+    return Boolean(loc && loc !== 'en' && !loc.startsWith('en-'));
+  }
+
+  function isHostNativeChineseLocale() {
+    const loc = getHostNativeLocale().toLowerCase();
+    return loc === 'zh' || loc.startsWith('zh-');
+  }
 
   if (
     !window.__ag_persist_preset_timer &&
     !(window.__ag_pending_persist_map && window.__ag_pending_persist_map.uiLang !== undefined)
   ) {
     if (!HAS_LOCALE_PACK) {
-      window.__ag_runtime_ui_lang = 'en';
+      window.__ag_runtime_ui_lang = isHostNativeChineseLocale() ? 'target' : 'en';
+    } else if (isHostNativeChineseLocale()) {
+      window.__ag_runtime_ui_lang = 'target';
     } else if (window.__ag_host_ui_lang === 'en' || window.__ag_host_ui_lang === 'target') {
       window.__ag_runtime_ui_lang = window.__ag_host_ui_lang;
     } else {
       window.__ag_runtime_ui_lang = MODULES.i18n === false ? 'en' : 'target';
     }
-  } else if (!HAS_LOCALE_PACK) {
+  } else if (!HAS_LOCALE_PACK && !isHostNativeChineseLocale()) {
     window.__ag_runtime_ui_lang = 'en';
   }
 
   function isUiEnglish() {
-    return !HAS_LOCALE_PACK || window.__ag_runtime_ui_lang === 'en';
+    if (isHostNativeChineseLocale()) return false;
+    return (!HAS_LOCALE_PACK && !isHostNativeChineseLocale()) || window.__ag_runtime_ui_lang === 'en';
   }
 
   function getSelfUiStrings() {
@@ -381,7 +489,7 @@
   }
 
   const DEFAULT_EXCLUDE_I18N =
-    'code, pre, kbd, samp, textarea, input, style, script, noscript, [contenteditable="true"], [data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .monaco-editor, .monaco-diff-editor, .view-lines, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, .code-line .line-content, .code-line .token, [class*="onyx-key"], .prose, .markdown, .group\\/file-title, [data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], [data-testid="conversation-row-sidebar"] a[href^="/c/"], [data-testid="conversation-row-sidebar"] span.truncate, [data-testid="conversation-row-history"] a[href^="/c/"], [data-testid="conversation-row-history"] span.truncate, [data-testid^="conversation-group-"], [data-testid^="conversation-project-"], [data-testid^="sidebar-agent-row-"] span.truncate, [data-testid="sidebar-agent-hover-card-title"], [data-testid="coordinator-hover-card-title"], [data-testid="coordinator-card-title"], [data-testid="coordinator-card-latest-line"], [data-testid="context-provider-hover-card-title"], [data-testid="ask-question-header-text"], [data-testid="ask-question-option-text"], [data-testid="doc-row-title"], [data-testid="conversation-navigator-turn"], [data-testid="side-question-followup-user"], [data-testid="comment-card-text"], [data-testid="automation-name"], [data-testid="automation-instructions-text"], [data-testid="automation-command-text"], [data-testid="dynamic-oauth-callback-uri"], [data-testid="live-browser-tab-address"], [data-testid="workspace-trust-folder"], [data-testid="computer-confirmation-agent"], [data-testid="computer-confirmation-message"], [data-testid="computer-app-policy-message"], [data-testid="step-plan-item"], [data-testid="live-transcript"], [data-testid="voice-transcript-summary-lead"], [data-testid="voice-transcript-summary-point"], [data-testid="project-header"] span.truncate, [data-testid^="credential-row-"] [data-testid="credential-scope-display"], [data-testid="credential-host-chips"], [data-testid="chat-credential-card-hosts"], [data-testid="chat-mention-chip"], [data-testid^="chat-mention-option-"], [data-testid="session-speaker-label"], [data-testid="session-ref-title"], [data-testid="sidebar-agent-row-summary"], [data-testid="sidebar-agent-row-provisioning-status"], [data-testid="conversation-hover-card-machine-name"], [data-testid="mobile-deployment-name"], [data-testid="breadcrumb-collapsible-label"], [data-testid="side-question-tab-header-name"], [data-testid="subagent-tab-header-title"], [data-testid="branch-pill-label"], [data-testid="branch-repo-label"], [data-testid="file-title-name"], [data-testid="builtin-browser-download-dir-value"], [data-testid="webview-download-filename"], [data-testid="background-task-command"], [data-testid="ssh-host-label"], [data-testid="ssh-config-file-name"], .msg-body, #raw, [data-testid="swarm-raw"], #swarm-title, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], #ag-live-metrics-tooltip, #ag-token-nav-section, #ag-token-analytics-panel, #ag-quota-panel-token-btn, #ag-ta-tooltip, [data-ag-token-ui], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"], [data-ag-no-i18n], [data-ag-plugin-ui], [data-ag-sb-ui], [data-ag-quota-ui], #ag-sb-recent-list-wrap, #ag-sb-kebab-menu, #ag-sb-kebab-submenu, #ag-sb-delete-backdrop';
+    'code, pre, kbd, samp, textarea, input, style, script, noscript, [contenteditable="true"], [data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .monaco-editor, .monaco-diff-editor, .view-lines, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, .code-line .line-content, .code-line .token, [class*="onyx-key"], .prose, .markdown, .group\\/file-title, [data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], [data-testid="conversation-row-sidebar"] a[href^="/c/"], [data-testid="conversation-row-sidebar"] span.truncate, [data-testid="conversation-row-history"] a[href^="/c/"], [data-testid="conversation-row-history"] span.truncate, [data-testid^="conversation-group-"], [data-testid^="conversation-project-"], [data-testid^="sidebar-agent-row-"] span.truncate, [data-testid="sidebar-agent-hover-card-title"], [data-testid="coordinator-hover-card-title"], [data-testid="coordinator-card-title"], [data-testid="coordinator-card-latest-line"], [data-testid="context-provider-hover-card-title"], [data-testid="ask-question-header-text"], [data-testid="ask-question-option-text"], [data-testid="doc-row-title"], [data-testid="conversation-navigator-turn"], [data-testid="side-question-followup-user"], [data-testid="comment-card-text"], [data-testid="automation-name"], [data-testid="automation-instructions-text"], [data-testid="automation-command-text"], [data-testid="dynamic-oauth-callback-uri"], [data-testid="live-browser-tab-address"], [data-testid="workspace-trust-folder"], [data-testid="computer-confirmation-agent"], [data-testid="computer-confirmation-message"], [data-testid="computer-app-policy-message"], [data-testid="step-plan-item"], [data-testid="live-transcript"], [data-testid="voice-transcript-summary-lead"], [data-testid="voice-transcript-summary-point"], [data-testid="project-header"] span.truncate, [data-testid^="credential-row-"] [data-testid="credential-scope-display"], [data-testid="credential-host-chips"], [data-testid="chat-credential-card-hosts"], [data-testid="chat-mention-chip"], [data-testid^="chat-mention-option-"], [data-testid="session-speaker-label"], [data-testid="session-ref-title"], [data-testid="sidebar-agent-row-summary"], [data-testid="sidebar-agent-row-provisioning-status"], [data-testid="sidebar-agent-row-trailing"], [data-testid="sidebar-wsl-label"], [data-testid="credential-scope-display"], [data-testid="computer-app-policy-path"], [data-testid="computer-app-policy-signer"], [data-testid="configure-branches-folder-label"], [data-testid="custom-mcp-server-name"], [data-testid="custom-mcp-server-url"], [data-testid="custom-mcp-server-url-readonly"], [data-testid="custom-mcp-server-client-id"], [data-testid="custom-mcp-server-client-secret"], [data-testid="permission-upload-file-label"], [data-testid="permission-upload-file-path"], [data-testid="permission-upload-file-stem"], [data-testid="permission-upload-file-tail"], [data-testid="rc-pairing-code"], [data-testid^="rc-device-row-"], [data-testid="chat-composer-context-folder"], [data-testid="chat-composer-zipping-folder"], [data-testid="declared-permissions-arg-folder"], [data-testid="external-link-confirm-uri"], [data-testid="coordinator-settings-name"], [data-testid="mobile-plugin-view-title"], [data-testid="new-sidecar-name"], [data-testid="new-sidecar-project"], [data-testid="conversation-hover-card-machine-name"], [data-testid="mobile-deployment-name"], [data-testid="breadcrumb-collapsible-label"], [data-testid="side-question-tab-header-name"], [data-testid="subagent-tab-header-title"], [data-testid="branch-pill-label"], [data-testid="branch-repo-label"], [data-testid="file-title-name"], [data-testid="builtin-browser-download-dir-value"], [data-testid="webview-download-filename"], [data-testid="background-task-command"], [data-testid="ssh-host-label"], [data-testid="ssh-config-file-name"], [data-testid="custom-view-pane-title"], [data-testid="plugin-view-title-bar-title"], [data-testid="voice-picker-name"], [data-testid="voice-settings-name"], [data-testid="bottom-terminal-panel-title"], [data-testid="url-security-host"], [data-testid="csv-scroll-viewport"], .msg-body, #raw, [data-testid="swarm-raw"], #swarm-title, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], #ag-live-metrics-tooltip, #ag-token-nav-section, #ag-token-analytics-panel, #ag-quota-panel-token-btn, #ag-ta-tooltip, [data-ag-token-ui], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-ag-no-i18n], [data-ag-plugin-ui], [data-ag-sb-ui], [data-ag-quota-ui], #ag-sb-recent-list-wrap, #ag-sb-kebab-menu, #ag-sb-kebab-submenu, #ag-sb-delete-backdrop';
 
   function cleanupTokenAnalyticsDom() {
     try {
@@ -453,6 +561,14 @@
     }
   }
   window.__ag_cleanup_fns = [];
+  window.__ag_appearance_box_listeners = new Set();
+  window.__ag_plugin_update_listeners = new Set();
+  if (window.__ag_plugin_copy_timer) {
+    try {
+      clearTimeout(window.__ag_plugin_copy_timer);
+    } catch (e) {}
+    window.__ag_plugin_copy_timer = null;
+  }
   if (window.__ag_metrics_ro) {
     try {
       window.__ag_metrics_ro.disconnect();
@@ -914,6 +1030,10 @@
       if (el) el.remove();
     }
     try {
+      document.querySelectorAll('style[data-ag-plugin-style]').forEach((el) => el.remove());
+    } catch (e) {}
+    window.__ag_appearance_box_listeners = null;
+    try {
       document.querySelectorAll('#ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill]').forEach((el) => el.remove());
       document.querySelectorAll('[data-ag-row-mode]').forEach((el) => el.removeAttribute('data-ag-row-mode'));
     } catch (e) {}
@@ -971,7 +1091,13 @@
       document.querySelectorAll('[data-ag-closed-shelf-wrap]').forEach((el) => el.removeAttribute('data-ag-closed-shelf-wrap'));
       document.querySelectorAll('[data-ag-composer-tray]').forEach((el) => el.removeAttribute('data-ag-composer-tray'));
       document.querySelectorAll('[data-ag-ctx-open]').forEach((el) => el.removeAttribute('data-ag-ctx-open'));
+      document.querySelectorAll('[data-ag-slash-wrap]').forEach((el) => el.removeAttribute('data-ag-slash-wrap'));
       document.querySelectorAll('[data-ag-slash-wrap-row]').forEach((el) => el.removeAttribute('data-ag-slash-wrap-row'));
+      document.querySelectorAll('[data-ag-slash-title]').forEach((el) => {
+        el.removeAttribute('title');
+        el.removeAttribute('data-ag-slash-title');
+      });
+      document.querySelectorAll('[data-ag-xterm-font]').forEach((el) => el.removeAttribute('data-ag-xterm-font'));
       window.__ag_is_pdf_subtree = null;
       document.querySelectorAll('[data-ag-orig-tabindex]').forEach((el) => {
         const orig = el.getAttribute('data-ag-orig-tabindex');
@@ -983,12 +1109,14 @@
       window.__ag_sync_official_ctx_btn_state = null;
       window.__ag_reset_metrics_official_btn_ui = null;
       document.querySelectorAll('[data-ag-lang-row="1"]').forEach((el) => el.remove());
-      document.querySelectorAll('[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"]').forEach((el) => el.remove());
+      document.querySelectorAll('[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"]').forEach((el) => el.remove());
+      document.querySelectorAll('[data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"]').forEach((el) => el.remove());
       document.querySelectorAll('[data-ag-plugin-settings-box="1"]').forEach((el) => el.remove());
       document.querySelectorAll('[data-ag-appearance-card="1"]').forEach((el) => el.removeAttribute('data-ag-appearance-card'));
       document.querySelectorAll('[data-ag-appearance-theme-row="1"]').forEach((el) => el.removeAttribute('data-ag-appearance-theme-row'));
       window.__ag_on_update_status = null;
       window.__ag_cached_update_status = null;
+      window.__ag_clone_plugin_updates_snapshot = null;
       try {
         delete window.__ag_navigate_to_conversation;
         delete window.__ag_amark_create_conversation;
@@ -1222,7 +1350,7 @@
     if (typeof window.__ag_clear_v620_bridge === 'function') window.__ag_clear_v620_bridge();
     const legacyBridgeWp = document.querySelector('[data-chuanban-bridge-wallpaper]');
     if (legacyBridgeWp) legacyBridgeWp.remove();
-    for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed']) document.documentElement.removeAttribute(a);
+    for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed', 'data-ag-contrast']) document.documentElement.removeAttribute(a);
     document.documentElement.removeAttribute('data-ag-preset');
     document.documentElement.removeAttribute('data-ag-dark-preset');
     document.documentElement.removeAttribute('data-ag-theme-mode');
@@ -1336,9 +1464,9 @@
   const PDF_CONTAINER_BOUNDARY_SEL =
     '[data-side-panel-body], [data-main-content-body], [data-pane-id], [data-tiling-pane], [data-split-root], .agy-inset-shell, .agy-sheet, [role="dialog"], .settings-modal-container, header, nav, aside, main';
   const PDF_NON_PREVIEW_GUARD_SEL =
-    '[id="antigravity.agentSidePanelInputBox"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-list-sidebar"], [data-testid="settings-button"], [data-side-panel-strip], [role="dialog"], .settings-modal-container, [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"], [data-testid="home-greeting"], .agy-home, #ag-sidebar-quota-wrap';
+    '[id="antigravity.agentSidePanelInputBox"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-list-sidebar"], [data-testid="settings-button"], [data-side-panel-strip], [role="dialog"], .settings-modal-container, [data-testid="side-question-tab-conversation"], [data-testid="subagent-tab-conversation"], [data-testid="home-greeting"], .agy-home, #ag-sidebar-quota-wrap, [data-testid="holiday-snow-overlay"]';
   const PDF_IGNORE_CANVAS_ANCESTOR_SEL =
-    '[data-testid="conversation-view"], [data-testid="conversation-list-sidebar"], [role="dialog"], .settings-modal-container, .xterm, .monaco-editor, .monaco-diff-editor, #ag-token-analytics-panel';
+    '[data-testid="conversation-view"], [data-testid="conversation-list-sidebar"], [role="dialog"], .settings-modal-container, .xterm, .monaco-editor, .monaco-diff-editor, #ag-token-analytics-panel, [data-testid="holiday-snow-overlay"]';
 
   let staticPdfCache = typeof WeakMap === 'function' ? new WeakMap() : null;
   let staticCheckedSet = typeof WeakSet === 'function' ? new WeakSet() : null;
@@ -1640,7 +1768,7 @@
   // ============================================================================
   // 0.8 v6.2.0 Single-Source-of-Truth Theme Bridge (`bridge` ↔ `yield` Dual-Mode)
   // ============================================================================
-  const CHUANBAN_THEMES_BUNDLE = {"schemaVersion":2,"pluginName":"chuanban-antigravity-themes","pluginVersion":"6.3.17","defaultLightPresetId":"chuanban-morandi-light","defaultDarkPresetId":"chuanban-onyx-slate-dark","warmNightPresetId":"chuanban-claude-warm-dark","presetLookup":{"absolutely":"chuanban-absolutely-light","absolutely!":"chuanban-absolutely-light","absolutely！":"chuanban-absolutely-light","absoulutely-chuanban":"chuanban-vintage-deep-light","chuanban-absolutely-light":"chuanban-absolutely-light","chuanban-claude-purewhite-light":"chuanban-claude-purewhite-light","chuanban-claude-warm-dark":"chuanban-claude-warm-dark","chuanban-forest-night-dark":"chuanban-forest-night-dark","chuanban-meadow-light":"chuanban-meadow-light","chuanban-morandi-light":"chuanban-morandi-light","chuanban-onyx-slate-dark":"chuanban-onyx-slate-dark","chuanban-vintage-deep-light":"chuanban-vintage-deep-light","chuanban-warm-white":"chuanban-morandi-light","claude-desktop-official":"chuanban-claude-purewhite-light","claude-desktop-purewhite":"chuanban-claude-purewhite-light","claude-orange":"chuanban-absolutely-light","claude-warm":"chuanban-claude-warm-dark","claudedesktop 净白":"chuanban-claude-purewhite-light","deep-slate":"chuanban-onyx-slate-dark","forest-night":"chuanban-forest-night-dark","grass-green":"chuanban-meadow-light","high-contrast":"chuanban-morandi-light","meadow":"chuanban-meadow-light","morandi":"chuanban-morandi-light","onyx":"chuanban-onyx-slate-dark","qoder":"chuanban-meadow-light","qoder-dark":"chuanban-forest-night-dark","qoder-light":"chuanban-meadow-light","vintage-deep":"chuanban-vintage-deep-light","warm-night":"chuanban-claude-warm-dark","复古深色":"chuanban-vintage-deep-light","幽林深色":"chuanban-forest-night-dark","敦煌古壁":"chuanban-vintage-deep-light","暖岩矿彩":"chuanban-claude-warm-dark","暖纸深色":"chuanban-claude-warm-dark","深海石青":"chuanban-onyx-slate-dark","清野草绿":"chuanban-meadow-light","素绢浅雾":"chuanban-claude-purewhite-light","草墨石砚":"chuanban-meadow-light","莫兰迪宣纸矿灰":"chuanban-morandi-light","莫兰迪矿灰":"chuanban-morandi-light"},"themes":[{"id":"chuanban-morandi-light","label":"Chuanban Morandi Mineral","mode":"light","seeds":{"background":"#F4F1EA","foreground":"#24221F","primary":"#C86D51","primaryForeground":"#FAF8F3","codeForeground":"#2A2824","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#E8E3D9","card":"#FAF8F3","homeGlow":"#3F6E7A0D","border":"#36312B3D","cardBorder":"#36312B38","sidebarStrong":"#DFD9CD","cardStrong":"#FCFBF7","borderStrong":"#36312B59","cardBorderStrong":"#36312B52"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"morandi","aliases":["high-contrast","chuanban-warm-white","莫兰迪矿灰","莫兰迪宣纸矿灰"],"zhLabel":"莫兰迪矿灰","enLabel":"Morandi Mineral","shortBadge":"MO","order":10,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#E4E6E4","trayDivider":"rgba(61, 100, 112, 0.16)","cardBg":"#FAF8F3","sealBorder":"#A3B5BA","sealHoverBorder":"#78949D","sealFocusBorder":"#3D6470","sealFocusShadow":"0 6px 20px -4px rgba(61, 100, 112, 0.16)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#DDD7CA","onyxWell":"#E8E3D9","onyxRaised":"#FAF8F3","onyxSelected":"#DAD3C6","onyxKey":"#FAF8F3","sidebarSecondary":"#DAD3C6","sidebarMuted":"#E1DCD1","glass":"#F7F4ED"}}},{"id":"chuanban-absolutely-light","label":"Chuanban Absolutely!","mode":"light","seeds":{"background":"#FCFCFB","foreground":"#1F1E1D","primary":"#D97757","primaryForeground":"#FFFFFF","codeForeground":"#262422","link":"#B85B3C","success":"#15803D","warning":"#B45309","error":"#DC2626","sidebar":"#F7F5F0","card":"#FFFFFF","homeGlow":"#00000000","border":"#00000061","cardBorder":"#00000059","sidebarStrong":"#EFECE5","cardStrong":"#FFFFFF","borderStrong":"#00000073","cardBorderStrong":"#0000006B"},"syntax":{"comment":"#847C73","punctuation":"#6A645D","property":"#7B4E6E","deleted":"#C63A32","inserted":"#1D6F42","tag":"#A64229","constant":"#8B5424","number":"#8B5424","string":"#1D6F42","attrName":"#2F6B5D","builtin":"#2F6B5D","operator":"#7A5A3A","variable":"#9B5E1F","attrValue":"#2B647A","keyword":"#2B647A","function":"#B85134","className":"#9E3F26","regex":"#8B5424"},"x_chuanban":{"legacyPresetId":"absolutely","aliases":["claude-orange","absolutely!","absolutely！"],"zhLabel":"Absolutely!","enLabel":"Absolutely!","shortBadge":"✳️","order":20,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#F7EFE6","trayDivider":"rgba(166, 66, 41, 0.16)","cardBg":"#FFFFFF","sealBorder":"#DFAC98","sealHoverBorder":"#CC876E","sealFocusBorder":"#A64229","sealFocusShadow":"0 6px 20px -4px rgba(166, 66, 41, 0.15)","sendBtnBg":"#D97757","sendBtnHoverBg":"#C86646"},"onyxExactOverrides":{"onyxFrame":"#ECE9E1","onyxWell":"#F7F5F0","onyxRaised":"#FFFFFF","onyxSelected":"#ECE9E1","onyxKey":"#FFFFFF","sidebarSecondary":"#ECE9E1","sidebarMuted":"#F2EFE7","glass":"#F9F7F2"}}},{"id":"chuanban-claude-purewhite-light","label":"Chuanban Silk Mist","mode":"light","seeds":{"background":"#F8F6F1","foreground":"#262421","primary":"#C86D51","primaryForeground":"#FCFBF8","codeForeground":"#2A2824","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#EFECE5","card":"#FCFBF8","homeGlow":"#3F6E7A0A","border":"#36312B26","cardBorder":"#36312B24","sidebarStrong":"#E6E2D9","cardStrong":"#FFFFFF","borderStrong":"#36312B42","cardBorderStrong":"#36312B3D"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"claude-desktop-purewhite","aliases":["claude-desktop-official","claudedesktop 净白","素绢浅雾"],"zhLabel":"素绢浅雾","enLabel":"Silk Mist","shortBadge":"PW","order":30,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#ECE8DF","trayDivider":"rgba(61, 100, 112, 0.14)","cardBg":"#FCFBF8","sealBorder":"#A3B5BA","sealHoverBorder":"#78949D","sealFocusBorder":"#3D6470","sealFocusShadow":"0 6px 20px -4px rgba(61, 100, 112, 0.15)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#E3DED4","onyxWell":"#EFECE5","onyxRaised":"#FCFBF8","onyxSelected":"#E2DDD3","onyxKey":"#FCFBF8","sidebarSecondary":"#E2DDD3","sidebarMuted":"#E9E5DC","glass":"#FCFBF8"}}},{"id":"chuanban-vintage-deep-light","label":"Chuanban Dunhuang Fresco","mode":"light","seeds":{"background":"#EFE8DC","foreground":"#28241F","primary":"#C2664A","primaryForeground":"#FAF6EE","codeForeground":"#312C25","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#E3D9C8","card":"#F6F0E6","homeGlow":"#3F6E7A0D","border":"#3C302033","cardBorder":"#3C302033","sidebarStrong":"#D9CCB8","cardStrong":"#FAF5EC","borderStrong":"#3C302052","cardBorderStrong":"#3C30204D"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"vintage-deep","aliases":["absoulutely-chuanban","复古深色","敦煌古壁"],"zhLabel":"敦煌古壁","enLabel":"Dunhuang Fresco","shortBadge":"VD","order":40,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#DCE0DC","trayDivider":"rgba(56, 93, 104, 0.18)","cardBg":"#F6F0E6","sealBorder":"#98ACB1","sealHoverBorder":"#6F8B93","sealFocusBorder":"#385D68","sealFocusShadow":"0 6px 20px -4px rgba(56, 93, 104, 0.18)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#D6C9B6","onyxWell":"#E3D9C8","onyxRaised":"#F6F0E6","onyxSelected":"#D6C9B6","onyxKey":"#F6F0E6","sidebarSecondary":"#D6C9B6","sidebarMuted":"#DCD1BF","glass":"#F6F0E6"}}},{"id":"chuanban-meadow-light","label":"Chuanban Meadow Inkstone","mode":"light","seeds":{"background":"#FAFBF9","foreground":"#141614","primary":"#386B4B","primaryForeground":"#FDFDFD","codeForeground":"#1C211D","link":"#337044","success":"#4E9E60","warning":"#C98A2C","error":"#D64843","sidebar":"#E9EDE9","card":"#FFFFFF","homeGlow":"#00000000","border":"#D6DDD6","cardBorder":"#D8E0D8","sidebarStrong":"#DFE5DF","cardStrong":"#FFFFFF","borderStrong":"#B7C4B7","cardBorderStrong":"#BCC8BC"},"syntax":{"comment":"#838C84","punctuation":"#5E665F","property":"#2B629E","deleted":"#C9423D","inserted":"#357A42","tag":"#256847","constant":"#685094","number":"#9C5A25","string":"#357A42","attrName":"#2B6E57","builtin":"#2B6E57","operator":"#526155","variable":"#2A5C43","attrValue":"#2E6B7E","keyword":"#256847","function":"#2B629E","className":"#8F5B24","regex":"#8A5A28"},"wallpapers":{"home":{"src":"assets/wallpapers/meadow-limestone-wallpaper.webp","rendering":"auto","opacity":0.72},"chat":{"src":"assets/wallpapers/meadow-limestone-wallpaper.webp","rendering":"auto","opacity":0.92}},"x_chuanban":{"legacyPresetId":"meadow","aliases":["qoder","qoder-light","grass-green","草墨石砚","清野草绿"],"zhLabel":"草墨石砚","enLabel":"Meadow Inkstone","shortBadge":"🌱","order":50,"typography":{"proseMode":"native-sans","monoFont":"Anthropic Mono"},"renderHints":{"disableBackdropBlur":true,"zeroInkBleedWin32":true,"tileFallbackAsset":"assets/meadow-limestone-tile.webp"},"composer":{"trayBg":"#F5F8F5","trayDivider":"#E5ECE5","cardBg":"#FFFFFF","sealBorder":"#D6DFD6","sealHoverBorder":"#9CC298","sealFocusBorder":"#386B4B","sealFocusShadow":"0 0 0 3px rgba(128, 199, 118, 0.20)","sendBtnBg":"#386B4B","sendBtnHoverBg":"#2D593D"},"onyxExactOverrides":{"onyxFrame":"#DCE2DC","onyxWell":"#E9EDE9","onyxRaised":"#FFFFFF","onyxSelected":"#D5E2D5","onyxKey":"#FFFFFF","sidebarSecondary":"#D5E2D5","sidebarMuted":"#DFE6DF","glass":"#FFFFFF"}}},{"id":"chuanban-onyx-slate-dark","label":"Chuanban Deep Mineral Slate","mode":"dark","seeds":{"background":"#15191C","foreground":"#E4E8E9","primary":"#4C7C89","primaryForeground":"#F5F8F9","codeForeground":"#DCE2E4","link":"#86B0BC","success":"#8EC0AF","warning":"#D6B475","error":"#D97368","sidebar":"#101417","card":"#1B2125","homeGlow":"#6E9AA61A","border":"#DCE6E918","cardBorder":"#DCE6E91C","sidebarStrong":"#0C0F12","cardStrong":"#20272C","borderStrong":"#DCE6E92E","cardBorderStrong":"#DCE6E933"},"syntax":{"comment":"#7D8B90","punctuation":"#95A3A8","property":"#BEA9CA","deleted":"#E08075","inserted":"#93C4B0","tag":"#B49EC0","constant":"#BEA9CA","number":"#DFBE82","string":"#93C4B0","attrName":"#85B8A6","builtin":"#85B8A6","operator":"#C7B293","variable":"#DFBE82","attrValue":"#8EB6C2","keyword":"#8EB6C2","function":"#E59B82","className":"#E08567","regex":"#CFA063"},"x_chuanban":{"legacyPresetId":"onyx","aliases":["deep-slate","深海石青"],"zhLabel":"深海石青","enLabel":"Deep Mineral Slate","shortBadge":"🌙","order":60,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#141A1E","trayDivider":"rgba(115, 156, 168, 0.20)","cardBg":"#1B2125","sealBorder":"#344950","sealHoverBorder":"#4B6A74","sealFocusBorder":"#739CA8","sealFocusShadow":"0 16px 36px -10px rgba(0, 0, 0, 0.56)","sendBtnBg":"#4C7C89","sendBtnHoverBg":"#5B8C9A"},"onyxExactOverrides":{"onyxFrame":"#101417","onyxWell":"#13181B","onyxRaised":"#1C2226","onyxSelected":"#252E34","onyxKey":"#2C363D","sidebarSecondary":"rgba(220, 230, 233, 0.085)","sidebarMuted":"rgba(220, 230, 233, 0.05)","glass":"#191F23"}}},{"id":"chuanban-claude-warm-dark","label":"Chuanban Warm Parchment Night","mode":"dark","seeds":{"background":"#242320","foreground":"#F3F0E4","primary":"#D97757","primaryForeground":"#FFFBF2","codeForeground":"#EDE9D9","link":"#DFA07E","success":"#93AE78","warning":"#DFAF5F","error":"#E0735C","sidebar":"#1B1A18","card":"#2B2A26","homeGlow":"#D977571A","border":"#F3F0E417","cardBorder":"#F3F0E41A","sidebarStrong":"#151412","cardStrong":"#32302B","borderStrong":"#F3F0E42E","cardBorderStrong":"#F3F0E433"},"syntax":{"comment":"#8E8979","punctuation":"#A8A292","property":"#C8B0D2","deleted":"#E08075","inserted":"#9FC49A","tag":"#C2A8CE","constant":"#C8B0D2","number":"#E4C083","string":"#9FC49A","attrName":"#8EC0AF","builtin":"#8EC0AF","operator":"#CBB697","variable":"#E4C083","attrValue":"#9BC0CA","keyword":"#9BC0CA","function":"#E89B80","className":"#E28668","regex":"#D4A366"},"x_chuanban":{"legacyPresetId":"claude-warm","aliases":["warm-night","暖纸深色","暖岩矿彩"],"zhLabel":"暖纸深色","enLabel":"Warm Parchment Night","shortBadge":"📖","order":70,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#1B1A18","trayDivider":"rgba(217, 119, 87, 0.22)","cardBg":"#2B2A26","sealBorder":"#6E4436","sealHoverBorder":"#965944","sealFocusBorder":"#D97757","sealFocusShadow":"0 16px 36px -10px rgba(0, 0, 0, 0.60)","sendBtnBg":"#D97757","sendBtnHoverBg":"#E08A6B"},"onyxExactOverrides":{"onyxFrame":"#1B1A18","onyxWell":"#201F1C","onyxRaised":"#2B2A26","onyxSelected":"#37342E","onyxKey":"#403D36","sidebarSecondary":"rgba(243, 240, 228, 0.08)","sidebarMuted":"rgba(243, 240, 228, 0.05)","glass":"#282724"}}},{"id":"chuanban-forest-night-dark","label":"Chuanban Forest Night","mode":"dark","seeds":{"background":"#181B18","foreground":"#EAEFEA","primary":"#469155","primaryForeground":"#F7FBF7","codeForeground":"#E4EBE4","link":"#7AD482","success":"#73CD94","warning":"#E5A93C","error":"#EC625E","sidebar":"#131614","card":"#202420","homeGlow":"#00000000","border":"#2D342E","cardBorder":"#2F3730","sidebarStrong":"#0E110F","cardStrong":"#252B25","borderStrong":"#404B42","cardBorderStrong":"#455247"},"syntax":{"comment":"#768277","punctuation":"#94A195","property":"#8AC2F7","deleted":"#F0807C","inserted":"#9BE6B3","tag":"#80D488","constant":"#C5A8F0","number":"#E5B976","string":"#9BE6B3","attrName":"#82CFA8","builtin":"#82CFA8","operator":"#A8B8AA","variable":"#B2E2BE","attrValue":"#7AD6BA","keyword":"#80D488","function":"#7EB8F7","className":"#E5B976","regex":"#D9AD6B"},"x_chuanban":{"legacyPresetId":"forest-night","aliases":["qoder-dark","幽林深色"],"zhLabel":"幽林深色","enLabel":"Forest Night","shortBadge":"🌲","order":80,"typography":{"proseMode":"native-sans","monoFont":"Anthropic Mono"},"renderHints":{"disableBackdropBlur":true,"zeroInkBleedWin32":true},"composer":{"trayBg":"#191D1A","trayDivider":"#2A322B","cardBg":"#202420","sealBorder":"#333D35","sealHoverBorder":"#4B6650","sealFocusBorder":"#5CB870","sealFocusShadow":"0 0 0 3px rgba(92, 184, 112, 0.18)","sendBtnBg":"#469155","sendBtnHoverBg":"#54A364"},"onyxExactOverrides":{"onyxFrame":"#131614","onyxWell":"#171A17","onyxRaised":"#232824","onyxSelected":"#2B382D","onyxKey":"#313E33","sidebarSecondary":"#243026","sidebarMuted":"#1C231D","glass":"#202420"}}}]};
+  const CHUANBAN_THEMES_BUNDLE = {"schemaVersion":2,"pluginName":"chuanban-antigravity-themes","pluginVersion":"6.4.0","defaultLightPresetId":"chuanban-morandi-light","defaultDarkPresetId":"chuanban-onyx-slate-dark","warmNightPresetId":"chuanban-claude-warm-dark","presetLookup":{"absolutely":"chuanban-absolutely-light","absolutely!":"chuanban-absolutely-light","absolutely！":"chuanban-absolutely-light","absoulutely-chuanban":"chuanban-vintage-deep-light","chuanban-absolutely-light":"chuanban-absolutely-light","chuanban-claude-purewhite-light":"chuanban-claude-purewhite-light","chuanban-claude-warm-dark":"chuanban-claude-warm-dark","chuanban-forest-night-dark":"chuanban-forest-night-dark","chuanban-meadow-light":"chuanban-meadow-light","chuanban-morandi-light":"chuanban-morandi-light","chuanban-onyx-slate-dark":"chuanban-onyx-slate-dark","chuanban-vintage-deep-light":"chuanban-vintage-deep-light","chuanban-warm-white":"chuanban-morandi-light","claude-desktop-official":"chuanban-claude-purewhite-light","claude-desktop-purewhite":"chuanban-claude-purewhite-light","claude-orange":"chuanban-absolutely-light","claude-warm":"chuanban-claude-warm-dark","claudedesktop 净白":"chuanban-claude-purewhite-light","deep-slate":"chuanban-onyx-slate-dark","forest-night":"chuanban-forest-night-dark","grass-green":"chuanban-meadow-light","high-contrast":"chuanban-morandi-light","meadow":"chuanban-meadow-light","morandi":"chuanban-morandi-light","onyx":"chuanban-onyx-slate-dark","qoder":"chuanban-meadow-light","qoder-dark":"chuanban-forest-night-dark","qoder-light":"chuanban-meadow-light","vintage-deep":"chuanban-vintage-deep-light","warm-night":"chuanban-claude-warm-dark","复古深色":"chuanban-vintage-deep-light","幽林深色":"chuanban-forest-night-dark","敦煌古壁":"chuanban-vintage-deep-light","暖岩矿彩":"chuanban-claude-warm-dark","暖纸深色":"chuanban-claude-warm-dark","深海石青":"chuanban-onyx-slate-dark","清野草绿":"chuanban-meadow-light","素绢浅雾":"chuanban-claude-purewhite-light","草墨石砚":"chuanban-meadow-light","莫兰迪宣纸矿灰":"chuanban-morandi-light","莫兰迪矿灰":"chuanban-morandi-light"},"themes":[{"id":"chuanban-morandi-light","label":"Chuanban Morandi Mineral","mode":"light","seeds":{"background":"#F4F1EA","foreground":"#24221F","primary":"#C86D51","primaryForeground":"#FAF8F3","codeForeground":"#2A2824","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#E8E3D9","card":"#FAF8F3","homeGlow":"#3F6E7A0D","border":"#36312B3D","cardBorder":"#36312B38","sidebarStrong":"#DFD9CD","cardStrong":"#FCFBF7","borderStrong":"#36312B59","cardBorderStrong":"#36312B52"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"morandi","aliases":["high-contrast","chuanban-warm-white","莫兰迪矿灰","莫兰迪宣纸矿灰"],"zhLabel":"莫兰迪矿灰","enLabel":"Morandi Mineral","shortBadge":"MO","order":10,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#E4E6E4","trayDivider":"rgba(61, 100, 112, 0.16)","cardBg":"#FAF8F3","sealBorder":"#A3B5BA","sealHoverBorder":"#78949D","sealFocusBorder":"#3D6470","sealFocusShadow":"0 6px 20px -4px rgba(61, 100, 112, 0.16)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#DDD7CA","onyxWell":"#E8E3D9","onyxRaised":"#FAF8F3","onyxSelected":"#DAD3C6","onyxKey":"#FAF8F3","sidebarSecondary":"#DAD3C6","sidebarMuted":"#E1DCD1","glass":"#F7F4ED"}}},{"id":"chuanban-absolutely-light","label":"Chuanban Absolutely!","mode":"light","seeds":{"background":"#FCFCFB","foreground":"#1F1E1D","primary":"#D97757","primaryForeground":"#FFFFFF","codeForeground":"#262422","link":"#B85B3C","success":"#15803D","warning":"#B45309","error":"#DC2626","sidebar":"#F7F5F0","card":"#FFFFFF","homeGlow":"#00000000","border":"#00000061","cardBorder":"#00000059","sidebarStrong":"#EFECE5","cardStrong":"#FFFFFF","borderStrong":"#00000073","cardBorderStrong":"#0000006B"},"syntax":{"comment":"#847C73","punctuation":"#6A645D","property":"#7B4E6E","deleted":"#C63A32","inserted":"#1D6F42","tag":"#A64229","constant":"#8B5424","number":"#8B5424","string":"#1D6F42","attrName":"#2F6B5D","builtin":"#2F6B5D","operator":"#7A5A3A","variable":"#9B5E1F","attrValue":"#2B647A","keyword":"#2B647A","function":"#B85134","className":"#9E3F26","regex":"#8B5424"},"x_chuanban":{"legacyPresetId":"absolutely","aliases":["claude-orange","absolutely!","absolutely！"],"zhLabel":"Absolutely!","enLabel":"Absolutely!","shortBadge":"✳️","order":20,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#F7EFE6","trayDivider":"rgba(166, 66, 41, 0.16)","cardBg":"#FFFFFF","sealBorder":"#DFAC98","sealHoverBorder":"#CC876E","sealFocusBorder":"#A64229","sealFocusShadow":"0 6px 20px -4px rgba(166, 66, 41, 0.15)","sendBtnBg":"#D97757","sendBtnHoverBg":"#C86646"},"onyxExactOverrides":{"onyxFrame":"#ECE9E1","onyxWell":"#F7F5F0","onyxRaised":"#FFFFFF","onyxSelected":"#ECE9E1","onyxKey":"#FFFFFF","sidebarSecondary":"#ECE9E1","sidebarMuted":"#F2EFE7","glass":"#F9F7F2"}}},{"id":"chuanban-claude-purewhite-light","label":"Chuanban Silk Mist","mode":"light","seeds":{"background":"#F8F6F1","foreground":"#262421","primary":"#C86D51","primaryForeground":"#FCFBF8","codeForeground":"#2A2824","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#EFECE5","card":"#FCFBF8","homeGlow":"#3F6E7A0A","border":"#36312B26","cardBorder":"#36312B24","sidebarStrong":"#E6E2D9","cardStrong":"#FFFFFF","borderStrong":"#36312B42","cardBorderStrong":"#36312B3D"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"claude-desktop-purewhite","aliases":["claude-desktop-official","claudedesktop 净白","素绢浅雾"],"zhLabel":"素绢浅雾","enLabel":"Silk Mist","shortBadge":"PW","order":30,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#ECE8DF","trayDivider":"rgba(61, 100, 112, 0.14)","cardBg":"#FCFBF8","sealBorder":"#A3B5BA","sealHoverBorder":"#78949D","sealFocusBorder":"#3D6470","sealFocusShadow":"0 6px 20px -4px rgba(61, 100, 112, 0.15)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#E3DED4","onyxWell":"#EFECE5","onyxRaised":"#FCFBF8","onyxSelected":"#E2DDD3","onyxKey":"#FCFBF8","sidebarSecondary":"#E2DDD3","sidebarMuted":"#E9E5DC","glass":"#FCFBF8"}}},{"id":"chuanban-vintage-deep-light","label":"Chuanban Dunhuang Fresco","mode":"light","seeds":{"background":"#EFE8DC","foreground":"#28241F","primary":"#C2664A","primaryForeground":"#FAF6EE","codeForeground":"#312C25","link":"#3F6E7A","success":"#2B5E53","warning":"#9A6B28","error":"#B84A3E","sidebar":"#E3D9C8","card":"#F6F0E6","homeGlow":"#3F6E7A0D","border":"#3C302033","cardBorder":"#3C302033","sidebarStrong":"#D9CCB8","cardStrong":"#FAF5EC","borderStrong":"#3C302052","cardBorderStrong":"#3C30204D"},"syntax":{"comment":"#857E73","punctuation":"#6E685E","property":"#6E5679","deleted":"#B84A3E","inserted":"#2B5E53","tag":"#655070","constant":"#6E5679","number":"#8A6228","string":"#2B5E53","attrName":"#386B5F","builtin":"#386B5F","operator":"#7D5E3C","variable":"#9A6B28","attrValue":"#3F6E7A","keyword":"#3F6E7A","function":"#B3583D","className":"#9E4A32","regex":"#8A6228"},"x_chuanban":{"legacyPresetId":"vintage-deep","aliases":["absoulutely-chuanban","复古深色","敦煌古壁"],"zhLabel":"敦煌古壁","enLabel":"Dunhuang Fresco","shortBadge":"VD","order":40,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#DCE0DC","trayDivider":"rgba(56, 93, 104, 0.18)","cardBg":"#F6F0E6","sealBorder":"#98ACB1","sealHoverBorder":"#6F8B93","sealFocusBorder":"#385D68","sealFocusShadow":"0 6px 20px -4px rgba(56, 93, 104, 0.18)","sendBtnBg":"#3D6470","sendBtnHoverBg":"#2E4F59"},"onyxExactOverrides":{"onyxFrame":"#D6C9B6","onyxWell":"#E3D9C8","onyxRaised":"#F6F0E6","onyxSelected":"#D6C9B6","onyxKey":"#F6F0E6","sidebarSecondary":"#D6C9B6","sidebarMuted":"#DCD1BF","glass":"#F6F0E6"}}},{"id":"chuanban-meadow-light","label":"Chuanban Meadow Inkstone","mode":"light","seeds":{"background":"#FAFBF9","foreground":"#141614","primary":"#386B4B","primaryForeground":"#FDFDFD","codeForeground":"#1C211D","link":"#337044","success":"#4E9E60","warning":"#C98A2C","error":"#D64843","sidebar":"#E9EDE9","card":"#FFFFFF","homeGlow":"#00000000","border":"#D6DDD6","cardBorder":"#D8E0D8","sidebarStrong":"#DFE5DF","cardStrong":"#FFFFFF","borderStrong":"#B7C4B7","cardBorderStrong":"#BCC8BC"},"syntax":{"comment":"#838C84","punctuation":"#5E665F","property":"#2B629E","deleted":"#C9423D","inserted":"#357A42","tag":"#256847","constant":"#685094","number":"#9C5A25","string":"#357A42","attrName":"#2B6E57","builtin":"#2B6E57","operator":"#526155","variable":"#2A5C43","attrValue":"#2E6B7E","keyword":"#256847","function":"#2B629E","className":"#8F5B24","regex":"#8A5A28"},"wallpapers":{"home":{"src":"assets/wallpapers/meadow-limestone-wallpaper.webp","rendering":"auto","opacity":0.72},"chat":{"src":"assets/wallpapers/meadow-limestone-wallpaper.webp","rendering":"auto","opacity":0.92}},"x_chuanban":{"legacyPresetId":"meadow","aliases":["qoder","qoder-light","grass-green","草墨石砚","清野草绿"],"zhLabel":"草墨石砚","enLabel":"Meadow Inkstone","shortBadge":"🌱","order":50,"typography":{"proseMode":"native-sans","monoFont":"Anthropic Mono"},"renderHints":{"disableBackdropBlur":true,"zeroInkBleedWin32":true,"tileFallbackAsset":"assets/meadow-limestone-tile.webp"},"composer":{"trayBg":"#F5F8F5","trayDivider":"#E5ECE5","cardBg":"#FFFFFF","sealBorder":"#D6DFD6","sealHoverBorder":"#9CC298","sealFocusBorder":"#386B4B","sealFocusShadow":"0 0 0 3px rgba(128, 199, 118, 0.20)","sendBtnBg":"#386B4B","sendBtnHoverBg":"#2D593D"},"onyxExactOverrides":{"onyxFrame":"#DCE2DC","onyxWell":"#E9EDE9","onyxRaised":"#FFFFFF","onyxSelected":"#D5E2D5","onyxKey":"#FFFFFF","sidebarSecondary":"#D5E2D5","sidebarMuted":"#DFE6DF","glass":"#FFFFFF"}}},{"id":"chuanban-onyx-slate-dark","label":"Chuanban Deep Mineral Slate","mode":"dark","seeds":{"background":"#15191C","foreground":"#E4E8E9","primary":"#4C7C89","primaryForeground":"#F5F8F9","codeForeground":"#DCE2E4","link":"#86B0BC","success":"#8EC0AF","warning":"#D6B475","error":"#D97368","sidebar":"#101417","card":"#1B2125","homeGlow":"#6E9AA61A","border":"#DCE6E918","cardBorder":"#DCE6E91C","sidebarStrong":"#0C0F12","cardStrong":"#20272C","borderStrong":"#DCE6E92E","cardBorderStrong":"#DCE6E933"},"syntax":{"comment":"#7D8B90","punctuation":"#95A3A8","property":"#BEA9CA","deleted":"#E08075","inserted":"#93C4B0","tag":"#B49EC0","constant":"#BEA9CA","number":"#DFBE82","string":"#93C4B0","attrName":"#85B8A6","builtin":"#85B8A6","operator":"#C7B293","variable":"#DFBE82","attrValue":"#8EB6C2","keyword":"#8EB6C2","function":"#E59B82","className":"#E08567","regex":"#CFA063"},"x_chuanban":{"legacyPresetId":"onyx","aliases":["deep-slate","深海石青"],"zhLabel":"深海石青","enLabel":"Deep Mineral Slate","shortBadge":"🌙","order":60,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#141A1E","trayDivider":"rgba(115, 156, 168, 0.20)","cardBg":"#1B2125","sealBorder":"#344950","sealHoverBorder":"#4B6A74","sealFocusBorder":"#739CA8","sealFocusShadow":"0 16px 36px -10px rgba(0, 0, 0, 0.56)","sendBtnBg":"#4C7C89","sendBtnHoverBg":"#5B8C9A"},"onyxExactOverrides":{"onyxFrame":"#101417","onyxWell":"#13181B","onyxRaised":"#1C2226","onyxSelected":"#252E34","onyxKey":"#2C363D","sidebarSecondary":"rgba(220, 230, 233, 0.085)","sidebarMuted":"rgba(220, 230, 233, 0.05)","glass":"#191F23"}}},{"id":"chuanban-claude-warm-dark","label":"Chuanban Warm Parchment Night","mode":"dark","seeds":{"background":"#242320","foreground":"#F3F0E4","primary":"#D97757","primaryForeground":"#FFFBF2","codeForeground":"#EDE9D9","link":"#DFA07E","success":"#93AE78","warning":"#DFAF5F","error":"#E0735C","sidebar":"#1B1A18","card":"#2B2A26","homeGlow":"#D977571A","border":"#F3F0E417","cardBorder":"#F3F0E41A","sidebarStrong":"#151412","cardStrong":"#32302B","borderStrong":"#F3F0E42E","cardBorderStrong":"#F3F0E433"},"syntax":{"comment":"#8E8979","punctuation":"#A8A292","property":"#C8B0D2","deleted":"#E08075","inserted":"#9FC49A","tag":"#C2A8CE","constant":"#C8B0D2","number":"#E4C083","string":"#9FC49A","attrName":"#8EC0AF","builtin":"#8EC0AF","operator":"#CBB697","variable":"#E4C083","attrValue":"#9BC0CA","keyword":"#9BC0CA","function":"#E89B80","className":"#E28668","regex":"#D4A366"},"x_chuanban":{"legacyPresetId":"claude-warm","aliases":["warm-night","暖纸深色","暖岩矿彩"],"zhLabel":"暖纸深色","enLabel":"Warm Parchment Night","shortBadge":"📖","order":70,"typography":{"proseMode":"editorial-serif","monoFont":"Anthropic Mono"},"composer":{"trayBg":"#1B1A18","trayDivider":"rgba(217, 119, 87, 0.22)","cardBg":"#2B2A26","sealBorder":"#6E4436","sealHoverBorder":"#965944","sealFocusBorder":"#D97757","sealFocusShadow":"0 16px 36px -10px rgba(0, 0, 0, 0.60)","sendBtnBg":"#D97757","sendBtnHoverBg":"#E08A6B"},"onyxExactOverrides":{"onyxFrame":"#1B1A18","onyxWell":"#201F1C","onyxRaised":"#2B2A26","onyxSelected":"#37342E","onyxKey":"#403D36","sidebarSecondary":"rgba(243, 240, 228, 0.08)","sidebarMuted":"rgba(243, 240, 228, 0.05)","glass":"#282724"}}},{"id":"chuanban-forest-night-dark","label":"Chuanban Forest Night","mode":"dark","seeds":{"background":"#181B18","foreground":"#EAEFEA","primary":"#469155","primaryForeground":"#F7FBF7","codeForeground":"#E4EBE4","link":"#7AD482","success":"#73CD94","warning":"#E5A93C","error":"#EC625E","sidebar":"#131614","card":"#202420","homeGlow":"#00000000","border":"#2D342E","cardBorder":"#2F3730","sidebarStrong":"#0E110F","cardStrong":"#252B25","borderStrong":"#404B42","cardBorderStrong":"#455247"},"syntax":{"comment":"#768277","punctuation":"#94A195","property":"#8AC2F7","deleted":"#F0807C","inserted":"#9BE6B3","tag":"#80D488","constant":"#C5A8F0","number":"#E5B976","string":"#9BE6B3","attrName":"#82CFA8","builtin":"#82CFA8","operator":"#A8B8AA","variable":"#B2E2BE","attrValue":"#7AD6BA","keyword":"#80D488","function":"#7EB8F7","className":"#E5B976","regex":"#D9AD6B"},"x_chuanban":{"legacyPresetId":"forest-night","aliases":["qoder-dark","幽林深色"],"zhLabel":"幽林深色","enLabel":"Forest Night","shortBadge":"🌲","order":80,"typography":{"proseMode":"native-sans","monoFont":"Anthropic Mono"},"renderHints":{"disableBackdropBlur":true,"zeroInkBleedWin32":true},"composer":{"trayBg":"#191D1A","trayDivider":"#2A322B","cardBg":"#202420","sealBorder":"#333D35","sealHoverBorder":"#4B6650","sealFocusBorder":"#5CB870","sealFocusShadow":"0 0 0 3px rgba(92, 184, 112, 0.18)","sendBtnBg":"#469155","sendBtnHoverBg":"#54A364"},"onyxExactOverrides":{"onyxFrame":"#131614","onyxWell":"#171A17","onyxRaised":"#232824","onyxSelected":"#2B382D","onyxKey":"#313E33","sidebarSecondary":"#243026","sidebarMuted":"#1C231D","glass":"#202420"}}}]};
   const CHUANBAN_WALLPAPER_DATA_URIS = {"assets/wallpapers/meadow-limestone-wallpaper.webp":"data:image/webp;base64,UklGRkQjAABXRUJQVlA4IDgjAABQyAOdASoACgAHPikUiUOhoSEQBAAYAoS0t3C7sI2UC//793egAT2Ae+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77ZOQ99snIe+2TkPfbJyHvtk5D32ych77VgAA/v/4sWf5gBdwMBkgAAAAAs8DAZIAAAAAAGKIWIWIWIWIWIWIWIWBAAAAAAAAAAAAAKcQsQsQsQsQsQsQsQsQsCAAAAABQN4mG8TDeJhvEw3iYbxMN4mG8TDeJhvAQAAAAAB8iFiFiFiFiFiFiFiFiFgQAAAAAD9ELELELELELELELELELAgAAAAAAAAAAAAKxuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+gQAAAAAAAAAAAAWohYhYhYhYhYhYhYhYhYLCIWIWIWIWIWIWIWIWIWBAAAAAAAAAAAAAsRCxCxCxCxCxCxCxCxCwIAAAAAFA3iYbxMN4mG8TDeJhvEw3iYbxMN4mG8BAAAAAAHyIWIWIWIWIWIWIWIWIWBAAAAAAP0QsQsQsQsQsQsQsQsQsCAAAAAAAAAAAAArG4/U03H6mm4/U03H6mm4/U03H6mm4/U03H6mm4/U03H6BAAAAAAAAAAAABaiFiFiFiFiFiFiFiFiFgsIhYhYhYhYhYhYhYhYhYEAAAAAAAAAAAACxELELELELELELELELELAgAAAAAUDeJhvEw3iYbxMN4mG8TDeJhvEw3iYbwEAAAAAAfIhYhYhYhYhYhYhYhYhYEAAAAAA/RCxCxCxCxCxCxCxCxCwIAAAAAAAAAAAACsbj9TTcfqabj9TTcfqabj9TTcfqabj9TTcfqabj9TTcfoEAAAAAAAAAAAAFqIWIWIWIWIWIWIWIWIWCwiFiFiFiFiFiFiFiFiFgQAAAAAAAAAAAALEQsQsQsQsQsQsQsQsQsCAAAAABQN4mG8TDeJhvEw3iYbxMN4mG8TDeJhvAQAAAAAB8iFiFiFiFiFiFiFiFiFgQAAAAAD9ELELELELELELELELELAgAAAAAAAAAAAAKxuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+gQAAAAAAAAAAAAWohYhYhYhYhYhYhYhYhYLCIWIWIWIWIWIWIWIWIWBAAAAAAAAAAAAAsRCxCxCxCxCxCxCxCxCwIAAAAAFA3iYbxMN4mG8TDeJhvEw3iYbxMN4mG8BAAAAAAHyIWIWIWIWIWIWIWIWIWBAAAAAAP0QsQsQsQsQsQsQsQsQsCAAAAAAAAAAAAArG4/U03H6mm4/U03H6mm4/U03H6mm4/U03H6mm4/U03H6BAAAAAAAAAAAABaiFiFiFiFiFiFiFiFiFgsIhYhYhYhYhYhYhYhYhYEAAAAAAAAAAAACxELELELELELELELELELAgAAAAAUDeJhvEw3iYbxMN4mG8TDeJhvEw3iYbwEAAAAAAfIhYhYhYhYhYhYhYhYhYEAAAAAA/RCxCxCxCxCxCxCxCxCwIAAAAAAAAAAAACsbj9TTcfqabj9TTcfqabj9TTcfqabj9TTcfqabj9TTcfoEAAAAAAAAAAAAFqIWIWIWIWIWIWIWIWIWCwiFiFiFiFiFiFiFiFiFgQAAAAAAAAAAAALEQsQsQsQsQsQsQsQsQsCAAAAABQN4mG8TDeJhvEw3iYbxMN4mG8TDeJhvAQAAAAAB8iFiFiFiFiFiFiFiFiFgQAAAAAD9ELELELELELELELELELAgAAAAAAAAAAAAKxuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+ppuP1NNx+gQAAAAAAAAAA"};
 
   const BRIDGE_VARS_STYLE_ID = 'ag-theme-bridge-vars';
@@ -1714,29 +1842,52 @@
     return CHUANBAN_THEMES_BY_ID.get(fallbackId) || CHUANBAN_THEMES_BUNDLE?.themes?.[0] || null;
   }
 
+  const BRIDGE_MIRROR_KEYS = new Set([
+    'jetski.contrast',
+    'jetski.pluginThemePresetCache.v1',
+    'theme-preset-light',
+    'theme-preset-dark',
+    'theme-mode',
+    'jetski.typeface',
+    'agy.locale'
+  ]);
+
+  function getBridgeNativeStorageMirror() {
+    if (!window.__ag_native_storage_mirror || typeof window.__ag_native_storage_mirror !== 'object') {
+      window.__ag_native_storage_mirror = Object.create(null);
+    }
+    return window.__ag_native_storage_mirror;
+  }
+
+  function readBridgeStorageItem(key) {
+    try {
+      const mirror = window.__ag_native_storage_mirror;
+      if (mirror && Object.prototype.hasOwnProperty.call(mirror, key)) {
+        const mv = mirror[key];
+        if (typeof mv === 'string') return mv;
+        if (mv != null) return String(mv);
+      }
+    } catch (e) {}
+    try {
+      return Storage.prototype.getItem.call(localStorage, key);
+    } catch (e) {}
+    return null;
+  }
+
   function readHostContrastLevel() {
     try {
-      const raw = Storage.prototype.getItem.call(localStorage, 'jetski.contrast');
+      const raw = readBridgeStorageItem('jetski.contrast');
       if (raw === '2' || raw === '"2"' || raw === 'strong') return 2;
       if (document.body && document.body.getAttribute('data-agy-contrast') === 'strong') return 2;
+      if (document.documentElement && document.documentElement.getAttribute('data-agy-contrast') === 'strong') return 2;
     } catch (e) {}
     return 1;
   }
 
-  function detectOfficialPluginThemeActive(theme) {
-    if (!theme || IS_SWARM_PLUGIN_FRAME) return false;
-    try {
-      const cacheRaw = Storage.prototype.getItem.call(localStorage, 'jetski.pluginThemePresetCache.v1');
-      if (cacheRaw) {
-        const parsed = JSON.parse(cacheRaw);
-        const slot = parsed?.[theme.mode];
-        if (slot && slot.name === theme.label) return true;
-      }
-      if (document.querySelector) {
-        const nativeWp = document.querySelector('[data-plugin-theme-wallpaper]:not([' + BRIDGE_WALLPAPER_ATTR + '])');
-        if (nativeWp) return true;
-      }
-    } catch (e) {}
+  // v6.3.21 Two-Tier Decoupled Architecture:
+  // Chuanban Advanced Themes NEVER yield to or mix with official `Preset` dropdown entries.
+  // Official `Preset` / `/theme` custom wallpapers run exclusively when the user switches to `[A]` (`native` Base Mode).
+  function detectOfficialPluginThemeActive() {
     return false;
   }
 
@@ -1810,6 +1961,16 @@
           rootVars['--onyx-selected'] = effCard;
           rootVars['--onyx-key'] = effCard;
         }
+      }
+
+      if (!isDark) {
+        rootVars['--glass-highlight'] = `color-mix(in srgb, ${effCard || '#FAF8F3'} 82%, transparent)`;
+        rootVars['--editor-selection-background'] = `color-mix(in srgb, ${seeds.link || '#3F6E7A'} 22%, transparent)`;
+        rootVars['--editor-comment-selection-background'] = `color-mix(in srgb, ${seeds.link || '#3F6E7A'} 13%, transparent)`;
+      } else {
+        rootVars['--glass-highlight'] = `color-mix(in srgb, ${seeds.foreground || '#F3F0E4'} 7.5%, transparent)`;
+        rootVars['--editor-selection-background'] = `color-mix(in srgb, ${seeds.primary || '#C86D51'} 26%, transparent)`;
+        rootVars['--editor-comment-selection-background'] = `color-mix(in srgb, ${seeds.primary || '#C86D51'} 16%, transparent)`;
       }
 
       if (!isStrong && ext.onyxExactOverrides) {
@@ -1933,7 +2094,7 @@
     if (wpEl) wpEl.remove();
     syncChatWallpaperBodyAttr(false);
     if (document.documentElement) {
-      for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed']) {
+      for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed', 'data-ag-contrast']) {
         document.documentElement.removeAttribute(a);
       }
     }
@@ -2001,6 +2162,13 @@
         if (htmlEl.getAttribute(k) !== v) {
           htmlEl.setAttribute(k, v);
         }
+      }
+      if (Number(contrast) === 2) {
+        if (htmlEl.getAttribute('data-ag-contrast') !== 'strong') {
+          htmlEl.setAttribute('data-ag-contrast', 'strong');
+        }
+      } else {
+        htmlEl.removeAttribute('data-ag-contrast');
       }
     }
 
@@ -2087,6 +2255,183 @@
     } else if (typeof document.addEventListener === 'function') {
       document.addEventListener('DOMContentLoaded', attachBrowserHoleWatcher, { once: true });
     }
+  }
+
+  // 2.41.3+ Windows/Desktop moved `jetski.contrast` / pluginThemePresetCache into Electron IPC nativeStorage (`app_storage.json`)
+  if (!IS_SWARM_PLUGIN_FRAME) {
+    try {
+      const ns = window.nativeStorage;
+      if (ns && typeof ns.getItems === 'function') {
+        let bridgeStorageDisposed = false;
+        let bridgeSyncQueued = null;
+        let bridgeInitialSnapshotLoaded = false;
+        let internalStorageSanitizing = false;
+        const mirror = getBridgeNativeStorageMirror();
+
+        const sanitizeRetiredChuanbanOfficialPresets = (items) => {
+          if (!items || typeof items !== 'object' || typeof ns.updateItems !== 'function') return;
+          const cleanupPatch = {};
+          let needsCleanup = false;
+          if (typeof items['theme-preset-light'] === 'string' && /^Chuanban\s*·/i.test(items['theme-preset-light'].trim())) {
+            cleanupPatch['theme-preset-light'] = 'Default Light';
+            needsCleanup = true;
+          }
+          if (typeof items['theme-preset-dark'] === 'string' && /^Chuanban\s*·/i.test(items['theme-preset-dark'].trim())) {
+            cleanupPatch['theme-preset-dark'] = 'Default Dark';
+            needsCleanup = true;
+          }
+          if (typeof items['jetski.pluginThemePresetCache.v1'] === 'string' && items['jetski.pluginThemePresetCache.v1'].includes('Chuanban ·')) {
+            try {
+              const parsed = JSON.parse(items['jetski.pluginThemePresetCache.v1']);
+              let dirtyCache = false;
+              if (parsed && typeof parsed === 'object') {
+                if (parsed.light && typeof parsed.light.name === 'string' && /^Chuanban\s*·/i.test(parsed.light.name.trim())) {
+                  delete parsed.light;
+                  dirtyCache = true;
+                }
+                if (parsed.dark && typeof parsed.dark.name === 'string' && /^Chuanban\s*·/i.test(parsed.dark.name.trim())) {
+                  delete parsed.dark;
+                  dirtyCache = true;
+                }
+                if (dirtyCache) {
+                  cleanupPatch['jetski.pluginThemePresetCache.v1'] =
+                    parsed.light || parsed.dark ? JSON.stringify(parsed) : null;
+                  needsCleanup = true;
+                }
+              }
+            } catch (e) {}
+          }
+          if (needsCleanup) {
+            internalStorageSanitizing = true;
+            Promise.resolve(ns.updateItems(cleanupPatch))
+              .catch(() => {})
+              .finally(() => {
+                setTimeout(() => {
+                  internalStorageSanitizing = false;
+                }, 120);
+              });
+          }
+        };
+
+        const didUserChangeOfficialBasePreset = (changes, prevSnapshot) => {
+          if (!bridgeInitialSnapshotLoaded || internalStorageSanitizing || !changes || typeof changes !== 'object') {
+            return false;
+          }
+          const presetKeys = ['theme-preset-light', 'theme-preset-dark', 'jetski.pluginThemePresetCache.v1'];
+          for (let i = 0; i < presetKeys.length; i++) {
+            const k = presetKeys[i];
+            if (!Object.prototype.hasOwnProperty.call(changes, k)) continue;
+            const nextRaw = changes[k] == null ? '' : String(changes[k]);
+            const prevRaw = prevSnapshot[k] == null ? '' : String(prevSnapshot[k]);
+            if (nextRaw === prevRaw) continue;
+            if (/^Chuanban\s*·/i.test(nextRaw.trim())) continue;
+            return true;
+          }
+          return false;
+        };
+
+        const triggerBridgeStorageSync = () => {
+          if (bridgeStorageDisposed || bridgeSyncQueued) return;
+          bridgeSyncQueued = setTimeout(() => {
+            bridgeSyncQueued = null;
+            if (bridgeStorageDisposed) return;
+            try {
+              if (typeof window.__AG_PATCH_CTX__?.syncPreset === 'function') {
+                window.__AG_PATCH_CTX__.syncPreset();
+              } else if (typeof window.__ag_sync_preset_fn === 'function') {
+                window.__ag_sync_preset_fn();
+              } else {
+                const st = window.__ag_v620_bridge_state;
+                const theme = st && st.active && st.themeId ? CHUANBAN_THEMES_BY_ID.get(st.themeId) : null;
+                if (theme) {
+                  applyChuanbanThemeBridge({
+                    isNative: false,
+                    isDark: theme.mode === 'dark',
+                    lightPreset: theme.mode === 'light' ? st.legacyPresetId || theme.id : undefined,
+                    darkPreset: theme.mode === 'dark' ? st.legacyPresetId || theme.id : undefined
+                  });
+                }
+              }
+            } catch (e) {}
+          }, 0);
+        };
+
+        const applyNativeStorageBatch = (entries) => {
+          if (!entries || typeof entries !== 'object') return false;
+          let changed = false;
+          for (const key of BRIDGE_MIRROR_KEYS) {
+            if (!Object.prototype.hasOwnProperty.call(entries, key)) continue;
+            const raw = entries[key];
+            if (raw === null || raw === undefined) {
+              if (Object.prototype.hasOwnProperty.call(mirror, key)) {
+                delete mirror[key];
+                changed = true;
+              }
+            } else {
+              const nextStr = typeof raw === 'string' ? raw : String(raw);
+              if (mirror[key] !== nextStr) {
+                mirror[key] = nextStr;
+                changed = true;
+              }
+            }
+          }
+          return changed;
+        };
+
+        Promise.resolve(ns.getItems())
+          .then((items) => {
+            if (bridgeStorageDisposed) return;
+            const changed = applyNativeStorageBatch(items);
+            bridgeInitialSnapshotLoaded = true;
+            sanitizeRetiredChuanbanOfficialPresets(items);
+            if (changed) {
+              triggerBridgeStorageSync();
+            }
+          })
+          .catch(() => {
+            bridgeInitialSnapshotLoaded = true;
+          });
+
+        let unsubNativeStorage = null;
+        if (typeof ns.onChanged === 'function') {
+          unsubNativeStorage = ns.onChanged((changes) => {
+            if (bridgeStorageDisposed) return;
+            const prevSnapshot = Object.assign(Object.create(null), mirror);
+            const userPickedOfficialBase = didUserChangeOfficialBasePreset(changes, prevSnapshot);
+            const changed = applyNativeStorageBatch(changes);
+            if (userPickedOfficialBase) {
+              const curPreset = document.documentElement?.getAttribute('data-ag-preset');
+              const settingsDialogOpen = Boolean(
+                document.querySelector && document.querySelector('[role="dialog"]:not([data-closed]):not([hidden])')
+              );
+              if (settingsDialogOpen && curPreset && curPreset !== 'native' && typeof window.__ag_auto_yield_to_base_theme === 'function') {
+                window.__ag_auto_yield_to_base_theme();
+                return;
+              }
+            }
+            if (changed) {
+              triggerBridgeStorageSync();
+            }
+          });
+        }
+
+        if (Array.isArray(window.__ag_cleanup_fns)) {
+          window.__ag_cleanup_fns.push(() => {
+            bridgeStorageDisposed = true;
+            if (bridgeSyncQueued) {
+              clearTimeout(bridgeSyncQueued);
+              bridgeSyncQueued = null;
+            }
+            if (typeof unsubNativeStorage === 'function') {
+              try {
+                unsubNativeStorage();
+              } catch (e) {}
+              unsubNativeStorage = null;
+            }
+          });
+        }
+      }
+    } catch (e) {}
   }
 
   // ============================================================================
@@ -2420,110 +2765,285 @@
 
   // Slash commands and @ mentions share the same menu markup and can open together (PR #74 hardened, zero-:has() row tagging for Issue #84).
   if (!IS_SWARM_PLUGIN_FRAME) {
-    const menuSelector = '[data-mention-menu][role="listbox"]';
-    const wrapAttr = 'data-ag-slash-wrap';
-    const wrapRowAttr = 'data-ag-slash-wrap-row';
-    let activeComposer = null;
-    let menuFrame = 0;
-
-    const syncSlashMenuRows = (menu, isSlashMenu) => {
-      if (!menu || !menu.querySelectorAll) return;
-      if (!isSlashMenu) {
-        menu.querySelectorAll(`[${wrapRowAttr}]`).forEach((row) => row.removeAttribute(wrapRowAttr));
-        return;
-      }
-      const rows = menu.querySelectorAll('[role="option"] > div');
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        let hasDesc = false;
-        let hasTrailing = false;
-        const ch = row.children;
-        for (let c = 0; c < ch.length; c++) {
-          const tid = ch[c].getAttribute && ch[c].getAttribute('data-testid');
-          if (tid === 'menu-option-description') hasDesc = true;
-          else if (tid === 'menu-option-trailing-label') hasTrailing = true;
-        }
-        const shouldWrapRow = hasDesc && !hasTrailing;
-        if (row.hasAttribute(wrapRowAttr) !== shouldWrapRow) {
-          row.toggleAttribute(wrapRowAttr, shouldWrapRow);
-        }
-      }
-    };
-
-    const syncSlashMenus = () => {
-      menuFrame = 0;
-      if (!activeComposer || !activeComposer.isConnected) return;
+    // Issue #108: keep native single-line slash menu geometry so 2.42.0+ mouse clicks never miss on long Skill descriptions.
+    // Provide zero-layout-impact hover tooltips via delegated mouseover (no MutationObserver or React Fiber traversal).
+    const SLASH_TITLE_ATTR = 'data-ag-slash-title';
+    const clearManagedSlashTitles = () => {
       try {
-        const menus = activeComposer.querySelectorAll(menuSelector);
-        if (!menus.length) return;
-        for (const menu of menus) {
-          const option = menu.querySelector('[role="option"]');
-          const fiberKey = option && Object.keys(option).find((key) => key.startsWith('__reactFiber$'));
-          let isSlashMenu = false;
-          // Read the native typeahead trigger, since the DOM has no slash-specific marker.
-          for (let fiber = fiberKey ? option[fiberKey] : null; fiber; fiber = fiber.return) {
-            const trigger = fiber.memoizedProps?.resolution?.match?.replaceableString;
-            if (typeof trigger !== 'string') continue;
-            isSlashMenu = trigger.startsWith('/');
-            break;
-          }
-          if (menu.hasAttribute(wrapAttr) !== isSlashMenu) {
-            menu.toggleAttribute(wrapAttr, isSlashMenu);
-          }
-          syncSlashMenuRows(menu, isSlashMenu);
-        }
-      } catch {}
+        document.querySelectorAll(`[${SLASH_TITLE_ATTR}]`).forEach((el) => {
+          el.removeAttribute('title');
+          el.removeAttribute(SLASH_TITLE_ATTR);
+        });
+      } catch (e) {}
     };
 
-    const hasRelevantMenuMutation = (mutations) => {
-      if (!activeComposer) return false;
-      if (activeComposer.querySelector(menuSelector)) return true;
-      for (let i = 0; i < mutations.length; i++) {
-        const m = mutations[i];
-        if (m.addedNodes) {
-          for (let j = 0; j < m.addedNodes.length; j++) {
-            const n = m.addedNodes[j];
-            if (n && n.nodeType === 1) return true;
-          }
-        }
-      }
-      return false;
-    };
+    try {
+      document.querySelectorAll('[data-ag-slash-wrap]').forEach((el) => el.removeAttribute('data-ag-slash-wrap'));
+      document.querySelectorAll('[data-ag-slash-wrap-row]').forEach((el) => el.removeAttribute('data-ag-slash-wrap-row'));
+    } catch (e) {}
 
-    const menuObserver = new MutationObserver((mutations) => {
-      if (menuFrame || !hasRelevantMenuMutation(mutations)) return;
-      menuFrame = requestAnimationFrame(syncSlashMenus);
-    });
-    const stopWatchingComposer = () => {
-      menuObserver.disconnect();
-      if (menuFrame) cancelAnimationFrame(menuFrame);
-      menuFrame = 0;
-      activeComposer?.querySelectorAll(`[${wrapAttr}]`).forEach((menu) => menu.removeAttribute(wrapAttr));
-      activeComposer?.querySelectorAll(`[${wrapRowAttr}]`).forEach((row) => row.removeAttribute(wrapRowAttr));
-      activeComposer = null;
-    };
-    const watchFocusedComposer = () => {
-      const ae = document.activeElement;
-      if (ae && isPdfSubtree(ae)) {
-        stopWatchingComposer();
+    const onSlashDescMouseOver = (ev) => {
+      if (document.documentElement && document.documentElement.getAttribute('data-ag-preset') === 'native') return;
+      const t = ev && ev.target;
+      if (!t || t.nodeType !== 1 || typeof t.closest !== 'function') return;
+      const desc = t.closest('[data-testid="menu-option-description"]');
+      if (!desc || !desc.closest('[data-mention-menu][role="listbox"]')) return;
+      // Skip options that already own a native hover card to avoid overlapping popups.
+      if (desc.closest('[data-hover-option-key]')) {
+        if (desc.hasAttribute(SLASH_TITLE_ATTR)) {
+          desc.removeAttribute('title');
+          desc.removeAttribute(SLASH_TITLE_ATTR);
+        }
         return;
       }
-      if (ae && typeof ae.closest === 'function' && ae.closest(menuSelector)) return;
-      const composer = ae && typeof ae.closest === 'function' ? ae.closest('[data-testid="agent-input-box"]') : null;
-      if (composer === activeComposer) return;
-      stopWatchingComposer();
-      if (!composer) return;
-      activeComposer = composer;
-      menuObserver.observe(composer, { childList: true, subtree: true });
-      syncSlashMenus();
+      const isOverflowing = desc.scrollWidth > desc.clientWidth + 1;
+      if (isOverflowing) {
+        const text = (desc.textContent || '').trim();
+        if (text) {
+          if (desc.getAttribute('title') !== text) desc.setAttribute('title', text);
+          if (!desc.hasAttribute(SLASH_TITLE_ATTR)) desc.setAttribute(SLASH_TITLE_ATTR, '1');
+        }
+      } else if (desc.hasAttribute(SLASH_TITLE_ATTR)) {
+        desc.removeAttribute('title');
+        desc.removeAttribute(SLASH_TITLE_ATTR);
+      }
+    };
+    document.addEventListener('mouseover', onSlashDescMouseOver, true);
+    window.__ag_clear_slash_titles_fn = clearManagedSlashTitles;
+    window.__ag_cleanup_fns.push(() => {
+      document.removeEventListener('mouseover', onSlashDescMouseOver, true);
+      clearManagedSlashTitles();
+      window.__ag_clear_slash_titles_fn = null;
+    });
+
+    // Issue #104: zero-MutationObserver xterm.js options.fontFamily sync via @keyframes ag-xterm-probe.
+    // Note: host creates xterm DOM-renderer instances without fontFamily (defaulting to courier-new -> SimSun for CJK on Win32)
+    // and resizes/syncs PTY via a ResizeObserver on xtermEl.parentElement. Keep zero strong Set refs to avoid leaking disposed Terminals;
+    // if a future host update sets a user-chosen fontFamily after initial capture, toggling native restores the initially captured value.
+    const XTERM_FONT_ATTR = 'data-ag-xterm-font';
+    const xtermCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    const xtermOrigFontMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+    const pendingRoNudges = typeof Map === 'function' ? new Map() : null;
+
+    const getFallbackMonoFont = () => {
+      const osTag = document.documentElement ? document.documentElement.getAttribute('data-ag-os') : '';
+      if (osTag === 'win32') {
+        return "'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', 'Microsoft YaHei', ui-monospace, monospace";
+      }
+      return "'Anthropic Mono', 'Anthropic Mono Web', 'anthropic-mono', 'Sarasa Mono Slab SC', '等距更纱黑体 Slab SC', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace";
     };
 
-    document.addEventListener('focusin', watchFocusedComposer, true);
+    const resolveTargetXtermFont = () => {
+      try {
+        if (typeof getComputedStyle === 'function' && document.documentElement) {
+          const cs = getComputedStyle(document.documentElement);
+          for (const prop of ['--terminal-font-family', '--font-mono', '--editor-font-family']) {
+            const val = (cs.getPropertyValue(prop) || '').trim();
+            if (val && !/^var\(/i.test(val)) return val;
+          }
+        }
+      } catch (e) {}
+      return getFallbackMonoFont();
+    };
+
+    const isXtermTerminalInstance = (obj) =>
+      Boolean(
+        obj &&
+          typeof obj === 'object' &&
+          obj.options &&
+          typeof obj.options === 'object' &&
+          typeof obj.options.fontFamily === 'string' &&
+          typeof obj.refresh === 'function' &&
+          typeof obj.resize === 'function'
+      );
+
+    const isXtermFitAddon = (obj) =>
+      Boolean(obj && typeof obj === 'object' && typeof obj.fit === 'function' && typeof obj.proposeDimensions === 'function');
+
+    const findXtermHandlesFromElement = (xtermEl) => {
+      if (!xtermEl) return null;
+      if (xtermCache && xtermCache.has(xtermEl)) {
+        const cached = xtermCache.get(xtermEl);
+        if (cached && cached.term) return cached;
+      }
+      let term = null;
+      let fitAddon = null;
+      const inspectCandidate = (val) => {
+        if (!val || typeof val !== 'object') return;
+        if (!term && isXtermTerminalInstance(val)) term = val;
+        if (!fitAddon && isXtermFitAddon(val)) fitAddon = val;
+        if (val.current && typeof val.current === 'object') {
+          if (!term && isXtermTerminalInstance(val.current)) term = val.current;
+          if (!fitAddon && isXtermFitAddon(val.current)) fitAddon = val.current;
+        }
+      };
+      const inspectObjectFields = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        inspectCandidate(obj);
+        try {
+          const keys = Object.keys(obj);
+          for (let k = 0; k < keys.length && k < 24; k++) {
+            inspectCandidate(obj[keys[k]]);
+            if (term && fitAddon) break;
+          }
+        } catch (e) {}
+      };
+      try {
+        let domNode = xtermEl;
+        for (let depth = 0; domNode && depth < 6 && !term; depth++, domNode = domNode.parentElement || domNode.parentNode) {
+          const keys = Object.keys(domNode);
+          const fiberKey = keys.find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+          if (!fiberKey) continue;
+          let fiber = domNode[fiberKey];
+          for (let fDepth = 0; fiber && fDepth < 14 && (!term || !fitAddon); fDepth++, fiber = fiber.return) {
+            inspectObjectFields(fiber.stateNode);
+            inspectObjectFields(fiber.memoizedProps);
+            let hook = fiber.memoizedState;
+            for (let hDepth = 0; hook && typeof hook === 'object' && hDepth < 18 && (!term || !fitAddon); hDepth++, hook = hook.next) {
+              inspectCandidate(hook.memoizedState);
+            }
+          }
+        }
+      } catch (e) {}
+      if (!term) return null;
+      const handles = { term, fitAddon };
+      if (xtermCache) xtermCache.set(xtermEl, handles);
+      return handles;
+    };
+
+    const restoreRoNudge = (host, rec) => {
+      if (!host || !rec) return;
+      try {
+        if (rec.isRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rec.timerId);
+        else if (!rec.isRaf) clearTimeout(rec.timerId);
+      } catch (e) {}
+      try {
+        if (rec.origVal) host.style.setProperty('height', rec.origVal, rec.origPrio || '');
+        else host.style.removeProperty('height');
+      } catch (e) {}
+      if (pendingRoNudges) pendingRoNudges.delete(host);
+    };
+
+    // Nudge the host's ResizeObserver on xtermEl.parentElement so both xterm cols/rows and the PTY recalculate after font metrics change.
+    // Must use 1px (avoids 100%-DPI 0.5px rounding) + double-rAF: per HTML §8.1.7.3 "Update the rendering", rAF runs at step 13 BEFORE
+    // ResizeObserver delivery at step 14, so a single-rAF restore reverts height before Blink ever samples the changed box size.
+    const RO_NUDGE_SENTINEL = 'calc(100% - 1px)';
+    const nudgeXtermResizeObserver = (xtermEl) => {
+      const host = xtermEl && (xtermEl.parentElement || xtermEl.parentNode);
+      if (!host || !host.style || typeof host.style.setProperty !== 'function') return;
+      if (pendingRoNudges && pendingRoNudges.has(host)) return;
+      let origVal = '';
+      let origPrio = '';
+      try {
+        origVal = typeof host.style.getPropertyValue === 'function' ? host.style.getPropertyValue('height') : (host.style.height || '');
+        if (origVal === RO_NUDGE_SENTINEL || origVal === 'calc(100% - 0.5px)') return;
+        origPrio = typeof host.style.getPropertyPriority === 'function' ? host.style.getPropertyPriority('height') : '';
+        host.style.setProperty('height', RO_NUDGE_SENTINEL);
+      } catch (e) {
+        return;
+      }
+      const rec = { origVal, origPrio, timerId: 0, isRaf: false };
+      if (pendingRoNudges) pendingRoNudges.set(host, rec);
+      const finish = () => {
+        if (!pendingRoNudges || pendingRoNudges.get(host) !== rec) return;
+        pendingRoNudges.delete(host);
+        try {
+          if (origVal) host.style.setProperty('height', origVal, origPrio || '');
+          else host.style.removeProperty('height');
+        } catch (e) {}
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        rec.isRaf = true;
+        rec.timerId = requestAnimationFrame(() => {
+          if (!pendingRoNudges || pendingRoNudges.get(host) !== rec) return;
+          rec.timerId = requestAnimationFrame(finish);
+        });
+      } else {
+        rec.timerId = setTimeout(finish, 32);
+      }
+    };
+
+    const syncXtermElementFont = (xtermEl, isNative, precomputedFont) => {
+      if (!xtermEl || !xtermEl.isConnected) return false;
+      const handles = findXtermHandlesFromElement(xtermEl);
+      if (!handles || !handles.term) {
+        if (xtermEl.hasAttribute && xtermEl.hasAttribute(XTERM_FONT_ATTR)) {
+          xtermEl.removeAttribute(XTERM_FONT_ATTR);
+        }
+        return false;
+      }
+      const { term, fitAddon } = handles;
+      if (xtermOrigFontMap && !xtermOrigFontMap.has(term)) {
+        xtermOrigFontMap.set(term, term.options.fontFamily);
+      }
+      const nextFont = isNative
+        ? (xtermOrigFontMap ? xtermOrigFontMap.get(term) : term.options.fontFamily)
+        : (precomputedFont || resolveTargetXtermFont());
+      if (isNative) {
+        if (xtermEl.hasAttribute && xtermEl.hasAttribute(XTERM_FONT_ATTR)) {
+          xtermEl.removeAttribute(XTERM_FONT_ATTR);
+        }
+      } else if (nextFont) {
+        if (!xtermEl.hasAttribute || xtermEl.getAttribute(XTERM_FONT_ATTR) !== '1') {
+          xtermEl.setAttribute(XTERM_FONT_ATTR, '1');
+        }
+      }
+      if (!nextFont || term.options.fontFamily === nextFont) return false;
+      try {
+        term.options.fontFamily = nextFont;
+        const lastRow = Math.max(0, (Number(term.rows) || 1) - 1);
+        term.refresh(0, lastRow);
+        if (fitAddon) {
+          fitAddon.fit();
+        } else {
+          nudgeXtermResizeObserver(xtermEl);
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+
+    const syncAllXtermTerminalFonts = (isNative) => {
+      const off = !!isNative;
+      try {
+        const nodes = document.querySelectorAll('.xterm');
+        if (!nodes || !nodes.length) return;
+        const targetFont = off ? '' : resolveTargetXtermFont();
+        for (let i = 0; i < nodes.length; i++) {
+          syncXtermElementFont(nodes[i], off, targetFont);
+        }
+      } catch (e) {}
+    };
+
+    window.__ag_sync_xterm_fonts_fn = syncAllXtermTerminalFonts;
+
+    const onXtermProbeAnim = (ev) => {
+      if (!ev || ev.animationName !== 'ag-xterm-probe') return;
+      const t = ev.target;
+      const xtermEl = t && typeof t.closest === 'function' ? t.closest('.xterm') : null;
+      if (!xtermEl) return;
+      const isNativeNow = document.documentElement && document.documentElement.getAttribute('data-ag-preset') === 'native';
+      syncXtermElementFont(xtermEl, isNativeNow);
+    };
+    document.addEventListener('animationstart', onXtermProbeAnim, true);
+
+    const initNative = document.documentElement && document.documentElement.getAttribute('data-ag-preset') === 'native';
+    syncAllXtermTerminalFonts(initNative);
+
     window.__ag_cleanup_fns.push(() => {
-      document.removeEventListener('focusin', watchFocusedComposer, true);
-      stopWatchingComposer();
+      document.removeEventListener('animationstart', onXtermProbeAnim, true);
+      if (pendingRoNudges && pendingRoNudges.size > 0) {
+        for (const [host, rec] of [...pendingRoNudges.entries()]) {
+          restoreRoNudge(host, rec);
+        }
+      }
+      syncAllXtermTerminalFonts(true);
+      try {
+        document.querySelectorAll(`[${XTERM_FONT_ATTR}]`).forEach((el) => el.removeAttribute(XTERM_FONT_ATTR));
+      } catch (e) {}
+      window.__ag_sync_xterm_fonts_fn = null;
     });
-    watchFocusedComposer();
 
     // Zero-:has() & zero-:nth-child(of)/:not(:empty) scoped composer top-tray & closed floating shelf tagging
     // (`data-ag-closed-shelf-wrap="1"` for Issue #84 + `data-ag-composer-tray="1"|"extra"` for Issue #86).
@@ -2768,6 +3288,14 @@
     for (const id of [BRIDGE_VARS_STYLE_ID, 'ag-custom-fonts', 'ag-user-theme-vars', 'antigravity-user-custom-style']) {
       setStyleSheetDisabledState(document.getElementById(id), off);
     }
+    try {
+      const pluginStyles = document.querySelectorAll('style[data-ag-plugin-style]');
+      for (let i = 0; i < pluginStyles.length; i++) {
+        const ps = pluginStyles[i];
+        const persistInNative = ps.getAttribute('data-ag-persist-native') !== '0';
+        setStyleSheetDisabledState(ps, persistInNative ? false : off);
+      }
+    } catch (e) {}
     const gsfFallback = document.getElementById('ag-google-sans-flex-fonts');
     if (gsfFallback && gsfFallback.disabled) {
       gsfFallback.disabled = false;
@@ -2775,11 +3303,21 @@
     if (off) {
       document.documentElement.setAttribute('data-ag-wax-seal', 'off');
       document.documentElement.removeAttribute('data-ag-custom-font-size');
+      if (typeof window.__ag_clear_slash_titles_fn === 'function') {
+        try {
+          window.__ag_clear_slash_titles_fn();
+        } catch (e) {}
+      }
     } else {
       document.documentElement.setAttribute('data-ag-wax-seal', MODULES.composerWaxSeal === false ? 'off' : 'on');
       if (THEME_VARS && THEME_VARS['--ag-chat-font-size']) {
         document.documentElement.setAttribute('data-ag-custom-font-size', 'true');
       }
+    }
+    if (typeof window.__ag_sync_xterm_fonts_fn === 'function') {
+      try {
+        window.__ag_sync_xterm_fonts_fn(off);
+      } catch (e) {}
     }
   }
 
@@ -2803,7 +3341,8 @@
     let needsMove = base.parentNode !== h;
     if (!needsMove) {
       for (let sib = base.nextElementSibling; sib; sib = sib.nextElementSibling) {
-        if (!MANAGED_STYLE_ID_SET.has(sib.id) && (sib.tagName === 'LINK' || sib.tagName === 'STYLE')) {
+        const isManagedPluginStyle = !!(sib.hasAttribute && sib.hasAttribute('data-ag-plugin-style'));
+        if (!MANAGED_STYLE_ID_SET.has(sib.id) && !isManagedPluginStyle && (sib.tagName === 'LINK' || sib.tagName === 'STYLE')) {
           needsMove = true;
           break;
         }
@@ -2816,6 +3355,12 @@
         const el = document.getElementById(id);
         if (el) h.appendChild(el);
       }
+      try {
+        const pluginStyles = h.querySelectorAll('style[data-ag-plugin-style]');
+        for (let i = 0; i < pluginStyles.length; i++) {
+          h.appendChild(pluginStyles[i]);
+        }
+      } catch (e) {}
       syncThemeStyleSheetEnabled(document.documentElement.getAttribute('data-ag-preset') === 'native');
       setStyleSheetDisabledState(document.getElementById('ag-ui-widgets-settings'), settingsWasDisabled);
       setStyleSheetDisabledState(document.getElementById('ag-ui-widgets-ctxmenu'), ctxWasDisabled);
@@ -3290,13 +3835,18 @@
       }
     };
 
-    // Windows / Linux 无 NSMenu 加速器竞态，且 macOS 原生菜单未绑定小键盘与 '_'：零延迟即时执行，确保长按连发 (e.repeat) 丝滑不吞键
-    if (!isMac || String(e.code || '').startsWith('Numpad') || k === '_') {
+    // macOS 原生菜单未绑定小键盘与 '_'，Windows/Linux 的长按连发 (e.repeat)、CJK IME 按键、小键盘与 '_' 零延迟即时执行；
+    // 标准单次 Ctrl+= / Ctrl+- / Ctrl+0 与 macOS NSMenu 一致进入 60ms 观察窗，防止 2.41.3 Windows 菜单加速器 CmdOrCtrl+= 触发双重缩放
+    if (
+      String(e.code || '').startsWith('Numpad') ||
+      k === '_' ||
+      (!isMac && (e.repeat || isCjkImeKey))
+    ) {
       runZoomAction();
       return;
     }
 
-    // macOS 保留 60ms NSMenu 防双倍缩放观察窗口
+    // 保留 60ms 原生菜单加速器防双倍缩放观察窗口
     if (window.__ag_zoom_timer) {
       clearTimeout(window.__ag_zoom_timer);
       window.__ag_zoom_timer = null;
@@ -4682,6 +5232,43 @@
       }
     }
   };
+  function clonePluginUpdatesSnapshot(raw) {
+    const src = raw && typeof raw === 'object' ? raw : null;
+    const itemsOut = {};
+    if (src && src.items && typeof src.items === 'object') {
+      const keys = Object.keys(src.items);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const it = src.items[k];
+        if (!it || typeof it !== 'object') continue;
+        itemsOut[k] = Object.freeze({
+          id: String(it.id || k),
+          name: String(it.name || k),
+          repo: String(it.repo || ''),
+          currentVersion: String(it.currentVersion || ''),
+          latestVersion: it.latestVersion ? String(it.latestVersion) : null,
+          updateAvailable: Boolean(it.updateAvailable),
+          dismissed: Boolean(it.dismissed),
+          dismissedVersion: it.dismissedVersion ? String(it.dismissedVersion) : null,
+          checkedAt: it.checkedAt ? String(it.checkedAt) : null,
+          releaseUrl: it.releaseUrl ? String(it.releaseUrl) : null,
+          updateHint: it.updateHint ? String(it.updateHint) : null
+        });
+      }
+    }
+    return Object.freeze({
+      enabled: src ? src.enabled !== false : MODULES.updateCheck !== false && MODULES.pluginUpdateCheck !== false,
+      checking: Boolean(src && src.checking),
+      checkedAt: src && src.checkedAt ? String(src.checkedAt) : null,
+      count: Number.isFinite(Number(src && src.count)) ? Number(src.count) : Object.keys(itemsOut).length,
+      availableCount: Number.isFinite(Number(src && src.availableCount)) ? Number(src.availableCount) : 0,
+      dismissedCount: Number.isFinite(Number(src && src.dismissedCount)) ? Number(src.dismissedCount) : 0,
+      items: Object.freeze(itemsOut)
+    });
+  }
+  window.__ag_clone_plugin_updates_snapshot = clonePluginUpdatesSnapshot;
+  let lastNotifiedPluginUpdatesSig = JSON.stringify((currentUpdateStatus && currentUpdateStatus.pluginUpdates) || null);
+
   window.__ag_on_update_status = (nextStatus) => {
     if (IS_SWARM_PLUGIN_FRAME || !nextStatus || typeof nextStatus !== 'object') return;
     currentUpdateStatus = nextStatus;
@@ -4694,6 +5281,29 @@
         document.querySelectorAll('.ag-live-metrics-pill').forEach((p) => {
           p.__ag_cached_needed_w = 0;
         });
+      }
+      const nextPluginSig = JSON.stringify(nextStatus.pluginUpdates || null);
+      if (nextPluginSig !== lastNotifiedPluginUpdatesSig) {
+        lastNotifiedPluginUpdatesSig = nextPluginSig;
+        if (window.__ag_plugin_update_listeners instanceof Set && window.__ag_plugin_update_listeners.size > 0) {
+          const snapshot = clonePluginUpdatesSnapshot(nextStatus.pluginUpdates);
+          const listeners = Array.from(window.__ag_plugin_update_listeners);
+          const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (cb) => Promise.resolve().then(cb);
+          schedule(() => {
+            for (let i = 0; i < listeners.length; i++) {
+              const fn = listeners[i];
+              if (typeof fn !== 'function') continue;
+              if (!(window.__ag_plugin_update_listeners instanceof Set) || !window.__ag_plugin_update_listeners.has(fn)) {
+                continue;
+              }
+              try {
+                fn(snapshot);
+              } catch (err) {
+                console.error('[Antigravity Patch] Error in onPluginUpdatesChange:', err);
+              }
+            }
+          });
+        }
       }
     } catch (e) {}
   };
@@ -4987,15 +5597,36 @@
     window.__ag_refresh_self_ui_lang = refreshSelfOwnedUiLang;
 
     function setRuntimeUiLang(nextUiLang, persist = true) {
-      const normalized = !HAS_LOCALE_PACK || String(nextUiLang || '').trim().toLowerCase() === 'en' ? 'en' : 'target';
+      const wantEn = (!HAS_LOCALE_PACK && !hasHostOfficialI18nEngine()) || String(nextUiLang || '').trim().toLowerCase() === 'en';
+      const normalized = wantEn ? 'en' : 'target';
       const prev = isUiEnglish() ? 'en' : 'target';
       window.__ag_runtime_ui_lang = normalized;
       window.__ag_host_ui_lang = normalized;
+
+      // Decision 1 (Option A): Bridge directly to Antigravity 2.43.0+ native `chrome.i18n` (`agy.locale`) when available
+      if (persist && hasHostOfficialI18nEngine() && window.nativeStorage && typeof window.nativeStorage.updateItems === 'function') {
+        const targetHostLocale = normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN';
+        try {
+          const mirror = getBridgeNativeStorageMirror();
+          mirror['agy.locale'] = targetHostLocale;
+          window.__ag_bridging_host_locale_until = Date.now() + 800;
+          Promise.resolve(
+            window.nativeStorage.updateItems({
+              'agy.locale': targetHostLocale,
+              'agy.i18n.autoLocaleBannerDismissed': 'true'
+            })
+          ).catch(() => {});
+        } catch (e) {}
+      }
+
       if (document.documentElement) {
-        document.documentElement.setAttribute('data-ag-lang', isUiEnglish() ? 'en' : INSTALLED_LOCALE);
+        document.documentElement.setAttribute(
+          'data-ag-lang',
+          normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN'
+        );
       }
       hideThemeBtnTooltip(false);
-      if (prev !== normalized && typeof window.__ag_apply_i18n_dom_state === 'function') {
+      if ((prev !== normalized || isHostNativeNonEnLocale()) && typeof window.__ag_apply_i18n_dom_state === 'function') {
         window.__ag_apply_i18n_dom_state();
       }
       refreshSelfOwnedUiLang();
@@ -5004,6 +5635,45 @@
       }
     }
     window.__ag_set_ui_lang_fn = setRuntimeUiLang;
+
+    // Watch `<html lang>` mutations driven by Antigravity 2.43.0+ native `Settings > Appearance > Language`
+    // so Chuanban's DOM i18n observer auto-suspends on native `zh-CN` and self-owned widgets stay 100% in sync.
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      let lastObservedDocLang = getHostNativeLocale();
+      const docLangObs = new MutationObserver(() => {
+        const curDocLang = getHostNativeLocale();
+        if (curDocLang === lastObservedDocLang) return;
+        lastObservedDocLang = curDocLang;
+        const low = curDocLang.toLowerCase();
+        const isSelfBridging = Number(window.__ag_bridging_host_locale_until || 0) > Date.now();
+        if (low === 'zh' || low.startsWith('zh-')) {
+          window.__ag_runtime_ui_lang = 'target';
+          window.__ag_host_ui_lang = 'target';
+          document.documentElement.setAttribute('data-ag-lang', INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN');
+          if (!isSelfBridging) schedulePresetPersist('uiLang', 'target');
+        } else if (low === 'en' || low.startsWith('en-')) {
+          const persistedAgyLocale = readBridgeStorageItem('agy.locale');
+          if (!isSelfBridging && persistedAgyLocale && persistedAgyLocale.toLowerCase().startsWith('en')) {
+            window.__ag_runtime_ui_lang = 'en';
+            window.__ag_host_ui_lang = 'en';
+            document.documentElement.setAttribute('data-ag-lang', 'en');
+            schedulePresetPersist('uiLang', 'en');
+          }
+        }
+        if (typeof window.__ag_apply_i18n_dom_state === 'function') {
+          window.__ag_apply_i18n_dom_state();
+        }
+        refreshSelfOwnedUiLang();
+      });
+      docLangObs.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+      if (Array.isArray(window.__ag_cleanup_fns)) {
+        window.__ag_cleanup_fns.push(() => {
+          try {
+            docLangObs.disconnect();
+          } catch (e) {}
+        });
+      }
+    }
 
     function setRuntimeDarkPreset(nextPreset, persist = true) {
       const normalized = resolveNormalizedDarkPreset(nextPreset);
@@ -5079,7 +5749,10 @@
           aria === '跟随系统' ||
           aria === '原版配色' ||
           aria === 'original theme' ||
-          aria === '純正テーマ'
+          aria === '純正テーマ' ||
+          aria.startsWith('antigravity 基础主题') ||
+          aria.startsWith('antigravity base theme') ||
+          aria.startsWith('antigravity ベーステーマ')
         ) {
           return 'system';
         }
@@ -5294,12 +5967,29 @@
 
       const activeLangSlot = isUiEnglish() ? 'en' : 'target';
       const wantRowLabel = uiStr.rowLabel;
+      const officialI18nActiveOnPage = isHostNativeNonEnLocale() || Boolean(document.getElementById('appearance-language'));
       const langRows = document.querySelectorAll('[data-ag-lang-row="1"]');
       for (let i = 0; i < langRows.length; i++) {
         const row = langRows[i];
         const lbl = row.querySelector('[data-ag-lang-row-label="1"]');
         if (lbl && lbl.textContent !== wantRowLabel) {
           lbl.textContent = wantRowLabel;
+        }
+        let bridgeNote = row.querySelector('[data-ag-lang-bridge-note="1"]');
+        if (officialI18nActiveOnPage && uiStr.langOfficialBridgeNote) {
+          if (!bridgeNote) {
+            const leftCol = lbl ? lbl.closest('.flex-col') || row.firstElementChild : row.firstElementChild;
+            if (leftCol) {
+              bridgeNote = document.createElement('span');
+              bridgeNote.setAttribute('data-ag-lang-bridge-note', '1');
+              leftCol.appendChild(bridgeNote);
+            }
+          }
+          if (bridgeNote && bridgeNote.textContent !== uiStr.langOfficialBridgeNote) {
+            bridgeNote.textContent = uiStr.langOfficialBridgeNote;
+          }
+        } else if (bridgeNote) {
+          bridgeNote.remove();
         }
         const lGroup = row.querySelector('[data-ag-lang-toggle-group="1"]');
         if (lGroup) {
@@ -5430,7 +6120,23 @@
       if (typeof syncAllAppearanceUpdateUi === 'function') {
         syncAllAppearanceUpdateUi();
       }
+      if (typeof syncAdvancedAndBaseThemeHierarchyUi === 'function') {
+        syncAdvancedAndBaseThemeHierarchyUi();
+      }
+      if (typeof syncUsagePageTokenAnalyticsCard === 'function') {
+        syncUsagePageTokenAnalyticsCard();
+      }
     }
+
+    window.__ag_auto_yield_to_base_theme = () => {
+      if (document.documentElement?.getAttribute('data-ag-preset') === PRESETS.NATIVE) return;
+      setRuntimeLightPreset(PRESETS.NATIVE, true);
+      requestAnimationFrame(() => {
+        if (typeof window.__ag_sync_warm_night_btn_fn === 'function') {
+          window.__ag_sync_warm_night_btn_fn();
+        }
+      });
+    };
 
     window.__ag_handle_native_theme_btn_hover = (btn, slot, entering) => {
       if (!entering) {
@@ -6000,7 +6706,7 @@
         sysFollowRow.appendChild(leftCol);
         sysFollowRow.appendChild(rightCol);
         const sysFollowAnchor = pluginBox.querySelector(
-          '[data-ag-lang-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
+          '[data-ag-lang-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
         );
         if (sysFollowAnchor && sysFollowAnchor.parentElement === pluginBox) {
           pluginBox.insertBefore(sysFollowRow, sysFollowAnchor);
@@ -6070,7 +6776,7 @@
           langRow.appendChild(leftCol);
           langRow.appendChild(rightCol);
           const langAnchor = pluginBox.querySelector(
-            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
+            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
           );
           if (langAnchor && langAnchor.parentElement === pluginBox) {
             pluginBox.insertBefore(langRow, langAnchor);
@@ -6281,6 +6987,31 @@
       return true;
     }
 
+    if (!(window.__ag_appearance_box_listeners instanceof Set)) {
+      window.__ag_appearance_box_listeners = new Set();
+    }
+    function notifyAppearanceBoxListeners(box, card) {
+      if (!box || !(window.__ag_appearance_box_listeners instanceof Set) || window.__ag_appearance_box_listeners.size === 0) {
+        return;
+      }
+      const snapshot = Array.from(window.__ag_appearance_box_listeners);
+      for (let i = 0; i < snapshot.length; i++) {
+        const entry = snapshot[i];
+        if (!entry || typeof entry.fn !== 'function' || !entry.seen || entry.seen.has(box)) continue;
+        entry.seen.add(box);
+        const schedule = typeof queueMicrotask === 'function' ? queueMicrotask : (cb) => Promise.resolve().then(cb);
+        schedule(() => {
+          if (!box || !box.isConnected) return;
+          if (!(window.__ag_appearance_box_listeners instanceof Set) || !window.__ag_appearance_box_listeners.has(entry)) return;
+          try {
+            entry.fn(box, card || box.parentElement || null);
+          } catch (err) {
+            console.error('[Antigravity Patch] Error in onAppearanceBoxReady:', err);
+          }
+        });
+      }
+    }
+
     function ensurePluginSettingsBox(card, themeRow) {
       if (!card) return null;
       if (card.getAttribute('data-ag-appearance-card') !== '1') {
@@ -6301,6 +7032,7 @@
         ':scope > [data-ag-lang-row="1"]',
         ':scope > [data-ag-patch-update-row="1"]',
         ':scope > [data-ag-patch-update-drawer="1"]',
+        ':scope > [data-ag-plugin-update-row="1"]',
         ':scope > [data-ag-token-icon-row="1"]',
         ':scope > [data-ag-metrics-official-btn-row="1"]',
         ':scope > [data-ag-quota-enable-row="1"]',
@@ -6314,6 +7046,7 @@
           box.appendChild(stray);
         }
       }
+      notifyAppearanceBoxListeners(box, card);
       return box;
     }
     window.__ag_ensure_plugin_settings_box = ensurePluginSettingsBox;
@@ -6634,16 +7367,22 @@
       return s;
     }
 
+    let copiedPluginId = '';
+
     function syncSettingsAppearanceUpdateDot() {
       if (IS_SWARM_PLUGIN_FRAME) return;
       const modal = document.querySelector(SETTINGS_OPEN_MODAL_SEL);
       if (!modal) return;
+      const pUpd = currentUpdateStatus && currentUpdateStatus.pluginUpdates;
+      const hasPatchUpdate = Boolean(currentUpdateStatus && currentUpdateStatus.updateAvailable && !currentUpdateStatus.dismissed);
+      const hasPluginUpdate = Boolean(
+        MODULES.pluginUpdateCheck !== false && pUpd && pUpd.enabled !== false && Number(pUpd.availableCount) > 0
+      );
       const showDot = Boolean(
         MODULES.updateCheck !== false &&
           currentUpdateStatus &&
           currentUpdateStatus.enabled !== false &&
-          currentUpdateStatus.updateAvailable &&
-          !currentUpdateStatus.dismissed
+          (hasPatchUpdate || hasPluginUpdate)
       );
       const sig = showDot ? '1' : '0';
       if (modal.__ag_last_upd_dot_sig === sig && (!showDot || modal.querySelector('[data-ag-update-nav-dot="1"]'))) {
@@ -6683,13 +7422,36 @@
       );
       let row = card.querySelector('[data-ag-patch-update-row="1"]');
       let drawer = card.querySelector('[data-ag-patch-update-drawer="1"]');
+      let pluginRow = card.querySelector('[data-ag-plugin-update-row="1"]');
       if (!shouldShow) {
         if (row) row.remove();
         if (drawer) drawer.remove();
+        if (pluginRow) pluginRow.remove();
         return;
       }
 
       const st = currentUpdateStatus;
+      const pSt =
+        MODULES.pluginUpdateCheck !== false && st.pluginUpdates && typeof st.pluginUpdates === 'object' && st.pluginUpdates.enabled !== false
+          ? st.pluginUpdates
+          : null;
+      const pCount = pSt && Number.isFinite(Number(pSt.count)) ? Number(pSt.count) : 0;
+      const pDismissedCount = pSt && Number.isFinite(Number(pSt.dismissedCount)) ? Number(pSt.dismissedCount) : 0;
+      const pItemsMap = pSt && pSt.items && typeof pSt.items === 'object' ? pSt.items : {};
+      const pAvailItems = [];
+      let pHasAnyChecked = Boolean(pSt && pSt.checkedAt);
+      if (pCount > 0) {
+        const pKeys = Object.keys(pItemsMap);
+        for (let i = 0; i < pKeys.length; i++) {
+          const item = pItemsMap[pKeys[i]];
+          if (!item || typeof item !== 'object') continue;
+          if (item.checkedAt) pHasAnyChecked = true;
+          if (item.updateAvailable && !item.dismissed && item.latestVersion) {
+            pAvailItems.push(item);
+          }
+        }
+      }
+      const anyChecking = Boolean(st.checking || (pSt && pSt.checking));
       const uiStr = getSelfUiStrings();
       const baseRowClass =
         baseThemeRow?.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
@@ -6706,14 +7468,18 @@
         minNode: st.minNodeVersion || '',
         hostVer: st.hostAppVersion || '',
         dis: Boolean(st.dismissed),
-        chk: Boolean(st.checking),
+        chk: anyChecking,
         upg: Boolean(st.upgrading),
         err: st.upgradeError || '',
         cat: st.checkedAt || '',
         bytes: st.bundleBytes || 0,
         clLen: Array.isArray(st.changelog) ? st.changelog.length : 0,
         open: Boolean(updateChangelogOpen),
-        copied: Boolean(updateCopyDone)
+        copied: Boolean(updateCopyDone),
+        pCnt: pCount,
+        pAvLen: pAvailItems.length,
+        pDisCnt: pDismissedCount,
+        pChkDone: pHasAnyChecked
       });
 
       const pluginBox = ensurePluginSettingsBox(card, baseThemeRow);
@@ -6746,6 +7512,152 @@
       } else if (drawer.parentElement !== container || row.nextSibling !== drawer) {
         container.insertBefore(drawer, row.nextSibling);
       }
+
+      const syncCommunityPluginUpdateRow = () => {
+        if (pAvailItems.length === 0) {
+          if (pluginRow) pluginRow.remove();
+          return;
+        }
+        const pluginSig = JSON.stringify({
+          lang: isUiEnglish() ? 'en' : 'zh',
+          chk: anyChecking,
+          copiedId: copiedPluginId,
+          items: pAvailItems.map((it) => ({
+            id: it.id,
+            n: it.name,
+            c: it.currentVersion,
+            l: it.latestVersion,
+            u: it.releaseUrl || '',
+            h: it.updateHint || ''
+          }))
+        });
+        if (!pluginRow) {
+          pluginRow = document.createElement('div');
+          pluginRow.setAttribute('data-ag-plugin-update-row', '1');
+          container.insertBefore(pluginRow, drawer.nextSibling);
+        } else if (pluginRow.parentElement !== container || drawer.nextSibling !== pluginRow) {
+          container.insertBefore(pluginRow, drawer.nextSibling);
+        }
+        if (pluginRow.getAttribute('data-ag-plugin-upd-sig') === pluginSig) return;
+        pluginRow.setAttribute('data-ag-plugin-upd-sig', pluginSig);
+        pluginRow.className = `${baseRowClass} ag-patch-update-row--stacked`;
+        pluginRow.innerHTML = '';
+
+        const pHead = document.createElement('div');
+        pHead.className = 'ag-patch-update-head';
+        const pTitleWrap = document.createElement('div');
+        pTitleWrap.className = 'ag-patch-update-title-wrap';
+        const pLbl = document.createElement('span');
+        pLbl.className = 'ag-patch-update-label';
+        pLbl.textContent = uiStr.pluginUpdateTitle || 'Community Plugin Updates';
+        const pBadge = document.createElement('span');
+        pBadge.className = 'ag-patch-ver-badge is-available';
+        pBadge.textContent = (uiStr.pluginUpdateCountBadge || '{n} available').replace('{n}', String(pAvailItems.length));
+        pTitleWrap.appendChild(pLbl);
+        pTitleWrap.appendChild(pBadge);
+        pHead.appendChild(pTitleWrap);
+        pluginRow.appendChild(pHead);
+
+        const listWrap = document.createElement('div');
+        listWrap.className = 'ag-plugin-update-list';
+        for (let i = 0; i < pAvailItems.length; i++) {
+          const item = pAvailItems[i];
+          const itemRow = document.createElement('div');
+          itemRow.className = 'ag-plugin-update-item';
+          itemRow.setAttribute('data-ag-plugin-update-id', String(item.id || ''));
+
+          const topLine = document.createElement('div');
+          topLine.className = 'ag-plugin-update-item-top';
+
+          const metaWrap = document.createElement('div');
+          metaWrap.className = 'ag-plugin-update-meta';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'ag-plugin-update-name';
+          nameEl.textContent = String(item.name || item.id || '');
+          const verBadge = document.createElement('span');
+          verBadge.className = 'ag-patch-ver-badge is-available';
+          const curClean = String(item.currentVersion || '').replace(/^v/i, '');
+          const latClean = String(item.latestVersion || '').replace(/^v/i, '');
+          verBadge.textContent = `v${curClean} → v${latClean}`;
+          metaWrap.appendChild(nameEl);
+          metaWrap.appendChild(verBadge);
+          topLine.appendChild(metaWrap);
+
+          const actWrap = document.createElement('div');
+          actWrap.className = 'ag-patch-update-actions';
+          if (item.updateHint) {
+            const pCopyBtn = document.createElement('button');
+            pCopyBtn.type = 'button';
+            pCopyBtn.className = 'ag-patch-update-btn';
+            pCopyBtn.title = String(item.updateHint);
+            pCopyBtn.textContent =
+              copiedPluginId === item.id ? uiStr.updateCopiedBtn : uiStr.pluginUpdateCopyCmdBtn || uiStr.updateCopyCmdBtn;
+            pCopyBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              copyTextToClipboardSafe(item.updateHint);
+              copiedPluginId = String(item.id || '');
+              pluginRow.removeAttribute('data-ag-plugin-upd-sig');
+              syncAppearanceUpdateRowOnCard(card, baseThemeRow);
+              if (window.__ag_plugin_copy_timer) clearTimeout(window.__ag_plugin_copy_timer);
+              window.__ag_plugin_copy_timer = setTimeout(() => {
+                copiedPluginId = '';
+                window.__ag_plugin_copy_timer = null;
+                if (pluginRow && pluginRow.isConnected) {
+                  pluginRow.removeAttribute('data-ag-plugin-upd-sig');
+                  syncAppearanceUpdateRowOnCard(card, baseThemeRow);
+                }
+              }, 1800);
+            });
+            actWrap.appendChild(pCopyBtn);
+          }
+
+          if (item.releaseUrl) {
+            const pRelBtn = document.createElement('button');
+            pRelBtn.type = 'button';
+            pRelBtn.className = 'ag-patch-update-btn';
+            pRelBtn.textContent = uiStr.pluginUpdateReleaseBtn || uiStr.updateReleaseBtn;
+            pRelBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              sendUpdateAction('openPluginRelease', { id: item.id, url: item.releaseUrl });
+            });
+            actWrap.appendChild(pRelBtn);
+          }
+
+          const pDismissBtn = document.createElement('button');
+          pDismissBtn.type = 'button';
+          pDismissBtn.className = 'ag-patch-update-btn ag-patch-update-btn--ghost';
+          pDismissBtn.disabled = Boolean(pSt && pSt.checking);
+          pDismissBtn.textContent = uiStr.pluginUpdateDismissBtn || uiStr.updateDismissBtn;
+          pDismissBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            sendUpdateAction('dismissPlugin', { id: item.id, version: latClean });
+          });
+          actWrap.appendChild(pDismissBtn);
+
+          topLine.appendChild(actWrap);
+          itemRow.appendChild(topLine);
+
+          if (item.updateHint) {
+            const hintBox = document.createElement('div');
+            hintBox.className = 'ag-patch-update-cmd-box ag-plugin-update-cmd-box';
+            hintBox.setAttribute('data-ag-plugin-update-cmd', '1');
+            hintBox.textContent = String(item.updateHint);
+            itemRow.appendChild(hintBox);
+          }
+          listWrap.appendChild(itemRow);
+        }
+        pluginRow.appendChild(listWrap);
+
+        const pNote = document.createElement('div');
+        pNote.className = 'ag-patch-update-desc';
+        pNote.textContent = uiStr.pluginUpdateReadOnlyNote || '';
+        pluginRow.appendChild(pNote);
+      };
+
+      syncCommunityPluginUpdateRow();
       if (row.getAttribute('data-ag-update-sig') === sig) return;
       row.setAttribute('data-ag-update-sig', sig);
 
@@ -6876,8 +7788,8 @@
         const recheckBtn = document.createElement('button');
         recheckBtn.type = 'button';
         recheckBtn.className = 'ag-patch-update-btn ag-patch-update-btn--ghost';
-        recheckBtn.disabled = Boolean(st.checking || st.upgrading);
-        recheckBtn.textContent = st.checking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
+        recheckBtn.disabled = Boolean(anyChecking || st.upgrading);
+        recheckBtn.textContent = anyChecking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
         recheckBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -6961,7 +7873,17 @@
               .replace('{min}', st.minNodeVersion || '22.0.0');
           }
         } else {
-          desc.textContent = checkedTime ? `${uiStr.updateCheckedPrefix}${checkedTime}` : uiStr.updateNotChecked;
+          let baseDesc = checkedTime ? `${uiStr.updateCheckedPrefix}${checkedTime}` : uiStr.updateNotChecked;
+          if (pCount > 0 && pAvailItems.length === 0) {
+            if (pDismissedCount > 0) {
+              baseDesc += (uiStr.pluginUpdateIgnoredSuffix || '').replace('{n}', String(pDismissedCount));
+            } else if (pHasAnyChecked) {
+              baseDesc += (uiStr.pluginUpdateAllLatestSuffix || '').replace('{n}', String(pCount));
+            } else {
+              baseDesc += (uiStr.pluginUpdateUncheckedSuffix || '').replace('{n}', String(pCount));
+            }
+          }
+          desc.textContent = baseDesc;
         }
         leftCol.appendChild(desc);
 
@@ -6999,11 +7921,24 @@
           rightCol.appendChild(showBtn);
         }
 
+        if (pCount > 0 && pAvailItems.length === 0 && pDismissedCount > 0) {
+          const restorePluginsBtn = document.createElement('button');
+          restorePluginsBtn.type = 'button';
+          restorePluginsBtn.className = 'ag-patch-update-btn';
+          restorePluginsBtn.textContent = uiStr.pluginUpdateRestoreBtn || uiStr.updateShowNewBtn;
+          restorePluginsBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            sendUpdateAction('clearPluginDismiss');
+          });
+          rightCol.appendChild(restorePluginsBtn);
+        }
+
         const checkBtn = document.createElement('button');
         checkBtn.type = 'button';
         checkBtn.className = 'ag-patch-update-btn';
-        checkBtn.disabled = Boolean(st.checking);
-        checkBtn.textContent = st.checking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
+        checkBtn.disabled = anyChecking;
+        checkBtn.textContent = anyChecking ? uiStr.updateCheckingBtn : uiStr.updateCheckBtn;
         checkBtn.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -7026,9 +7961,238 @@
         if (card) {
           const existingRow = card.querySelector('[data-ag-patch-update-row="1"]');
           if (existingRow) existingRow.removeAttribute('data-ag-update-sig');
+          const existingPluginRow = card.querySelector('[data-ag-plugin-update-row="1"]');
+          if (existingPluginRow) existingPluginRow.removeAttribute('data-ag-plugin-upd-sig');
           syncAppearanceUpdateRowOnCard(card, themeRow);
         }
       }
+    }
+
+    function syncAdvancedAndBaseThemeHierarchyUi() {
+      if (IS_SWARM_PLUGIN_FRAME || !document.body) return;
+      const uiStr = getSelfUiStrings();
+      const currentPreset = document.documentElement?.getAttribute('data-ag-preset') || PRESETS.MORANDI;
+      const isBaseActive = currentPreset === PRESETS.NATIVE;
+
+      // 1. Top `themeRow`: mount/refresh `高级主题` / `Advanced` badge & tiered architecture sub-description
+      // Note on 2.43.0 `c6e` -> `XJc` -> `xW` DOM hierarchy:
+      //   themeRow = `<div ref={b} data-ag-appearance-theme-row="1">`
+      //     └─ flexRow = `<div class="py-2 px-3 w-full ... flex justify-between gap-4 items-center">` (xW root)
+      //          ├─ leftCol = `<div class="min-w-0 flex-1 flex flex-col gap-0.5">`
+      //          │    └─ titleLine = `<div class="flex min-w-0 items-center gap-1.5"><span>Theme</span></div>`
+      //          └─ rightCol = `[data-slot="toggle-group"]` (or tooltip wrapper around it)
+      const themeRows = document.querySelectorAll('[data-ag-appearance-theme-row="1"]');
+      for (let i = 0; i < themeRows.length; i++) {
+        const themeRow = themeRows[i];
+        const toggleGroup = themeRow.querySelector('[data-slot="toggle-group"][data-ag-theme-toggle-group="1"]');
+        let flexRow = null;
+        if (toggleGroup) {
+          let cur = toggleGroup;
+          while (cur && cur.parentElement && cur.parentElement !== themeRow) {
+            cur = cur.parentElement;
+          }
+          if (cur && cur.parentElement === themeRow && cur.children.length >= 2 && cur.contains(toggleGroup)) {
+            flexRow = cur;
+          } else if (toggleGroup.parentElement === themeRow && themeRow.children.length >= 2) {
+            flexRow = themeRow;
+          }
+        }
+        if (!flexRow) {
+          const fc = themeRow.firstElementChild;
+          if (fc && !fc.hasAttribute('data-slot') && fc.children.length >= 2) {
+            flexRow = fc;
+          }
+        }
+        if (!flexRow) continue;
+
+        const leftCol = flexRow.firstElementChild;
+        if (!leftCol || leftCol === toggleGroup || (toggleGroup && leftCol.contains(toggleGroup))) continue;
+        const titleLine =
+          leftCol.firstElementChild &&
+          leftCol.firstElementChild.tagName === 'DIV' &&
+          !leftCol.firstElementChild.hasAttribute('data-ag-adv-theme-desc')
+            ? leftCol.firstElementChild
+            : leftCol;
+
+        let advBadge = themeRow.querySelector('[data-ag-adv-theme-badge="1"]');
+        if (!advBadge) {
+          advBadge = document.createElement('span');
+          advBadge.setAttribute('data-ag-adv-theme-badge', '1');
+          titleLine.appendChild(advBadge);
+        } else if (advBadge.parentElement !== titleLine) {
+          titleLine.appendChild(advBadge);
+        }
+        const wantBadgeText = isBaseActive
+          ? (uiStr.advThemeBaseActiveBadge || uiStr.baseThemeBadge || 'Antigravity Base Theme')
+          : uiStr.advThemeBadge;
+        const wantTierMode = isBaseActive ? 'base' : 'advanced';
+        if (advBadge) {
+          if (advBadge.getAttribute('data-ag-tier-mode') !== wantTierMode) {
+            advBadge.setAttribute('data-ag-tier-mode', wantTierMode);
+          }
+          if (wantBadgeText && advBadge.textContent !== wantBadgeText) {
+            advBadge.textContent = wantBadgeText;
+          }
+        }
+
+        let advDesc = themeRow.querySelector('[data-ag-adv-theme-desc="1"]');
+        if (!advDesc) {
+          advDesc = document.createElement('span');
+          advDesc.setAttribute('data-ag-adv-theme-desc', '1');
+          leftCol.appendChild(advDesc);
+        } else if (advDesc.parentElement !== leftCol) {
+          leftCol.appendChild(advDesc);
+        }
+        const wantDescText = isBaseActive
+          ? (uiStr.advThemeBaseActiveSubDesc || uiStr.advThemeSubDesc)
+          : uiStr.advThemeSubDesc;
+        if (advDesc && wantDescText && advDesc.textContent !== wantDescText) {
+          advDesc.textContent = wantDescText;
+        }
+      }
+
+      // 2. Lower Official `Light Theme` / `Dark Theme` cards: mount guidance banner & auto-yield listeners on color edits
+      const seedAnchors = document.querySelectorAll('#theme-light-background, #theme-dark-background');
+      let firstBaseCardContainer = null;
+      for (let i = 0; i < seedAnchors.length; i++) {
+        const anchor = seedAnchors[i];
+        const baseCard = anchor.closest ? anchor.closest('.agy-card') || anchor.parentElement : anchor.parentElement;
+        if (!baseCard) continue;
+        if (!firstBaseCardContainer) {
+          firstBaseCardContainer = baseCard;
+        }
+        if (!baseCard.__ag_base_seed_yield_bound) {
+          baseCard.__ag_base_seed_yield_bound = true;
+          const onUserBaseColorEdit = (ev) => {
+            if (!ev || !ev.isTrusted) return;
+            const tgt = ev.target;
+            if (!tgt || (tgt.tagName !== 'INPUT' && tgt.tagName !== 'SELECT')) return;
+            if (document.documentElement?.getAttribute('data-ag-preset') !== PRESETS.NATIVE) {
+              window.__ag_auto_yield_to_base_theme?.();
+            }
+          };
+          baseCard.addEventListener('change', onUserBaseColorEdit, true);
+        }
+      }
+
+      if (firstBaseCardContainer && firstBaseCardContainer.parentElement) {
+        const hostSection = firstBaseCardContainer.parentElement;
+        let banner = hostSection.querySelector(':scope > [data-ag-base-theme-banner="1"]');
+        if (!banner) {
+          banner = document.createElement('div');
+          banner.setAttribute('data-ag-base-theme-banner', '1');
+          hostSection.insertBefore(banner, firstBaseCardContainer);
+        }
+        const sig = `${isUiEnglish() ? 'en' : 'zh'}|${isBaseActive ? '1' : '0'}|${uiStr.baseThemeSwitchBtn || ''}`;
+        if (banner.getAttribute('data-ag-banner-sig') !== sig) {
+          banner.setAttribute('data-ag-banner-sig', sig);
+          banner.setAttribute('data-ag-base-active', isBaseActive ? '1' : '0');
+          banner.textContent = '';
+
+          const leftCol = document.createElement('div');
+          leftCol.className = 'ag-base-theme-banner-left';
+
+          const head = document.createElement('div');
+          head.className = 'ag-base-theme-banner-head';
+
+          const tierBadge = document.createElement('span');
+          tierBadge.className = isBaseActive ? 'ag-tier-badge ag-tier-badge--active' : 'ag-tier-badge ag-tier-badge--muted';
+          tierBadge.textContent = uiStr.baseThemeBadge || 'Official Base Theme';
+          head.appendChild(tierBadge);
+
+          if (isBaseActive && uiStr.baseThemeActiveBadge) {
+            const activeTag = document.createElement('span');
+            activeTag.className = 'ag-tier-badge ag-tier-badge--active';
+            activeTag.textContent = `● ${uiStr.baseThemeActiveBadge}`;
+            head.appendChild(activeTag);
+          }
+          leftCol.appendChild(head);
+
+          const desc = document.createElement('div');
+          desc.textContent = isBaseActive ? uiStr.baseThemeActiveDesc : uiStr.baseThemeYieldedDesc;
+          leftCol.appendChild(desc);
+          banner.appendChild(leftCol);
+
+          if (!isBaseActive) {
+            const switchBtn = document.createElement('button');
+            switchBtn.type = 'button';
+            switchBtn.className = 'ag-patch-update-btn';
+            switchBtn.textContent = uiStr.baseThemeSwitchBtn || 'Switch to Antigravity Base Theme';
+            switchBtn.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              window.__ag_auto_yield_to_base_theme?.();
+            });
+            banner.appendChild(switchBtn);
+          }
+        }
+      }
+    }
+
+    // Decision 3: Mount `Local Token Analytics Dashboard ↗` shortcut card at the bottom of `Settings > Agent > Usage`
+    function syncUsagePageTokenAnalyticsCard() {
+      if (IS_SWARM_PLUGIN_FRAME || !document.body) return;
+      const canOpenSidecar =
+        MODULES.tokenAnalytics !== false &&
+        boot.tokenSidecarInstalled !== false &&
+        typeof window.__ag_open_token_analytics_sidecar === 'function';
+      const modal = document.querySelector(SETTINGS_OPEN_MODAL_SEL);
+      if (!modal) return;
+      const quotaSection = modal.querySelector('[data-testid="models-quota-section"]');
+      if (!quotaSection || !quotaSection.parentElement) return;
+      const hostWrap = quotaSection.parentElement;
+      let card = hostWrap.querySelector(':scope > [data-ag-usage-token-card="1"]');
+      if (!canOpenSidecar) {
+        if (card) card.remove();
+        return;
+      }
+      const uiStr = getSelfUiStrings();
+      const sig = isUiEnglish() ? 'en' : 'zh';
+      if (!card) {
+        card = document.createElement('div');
+        card.setAttribute('data-ag-usage-token-card', '1');
+        hostWrap.appendChild(card);
+      }
+      if (card.getAttribute('data-ag-lang-sig') === sig) return;
+      card.setAttribute('data-ag-lang-sig', sig);
+      card.textContent = '';
+
+      const left = document.createElement('div');
+      left.className = 'ag-usage-token-card-left';
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'ag-usage-token-card-icon';
+      iconWrap.setAttribute('aria-hidden', 'true');
+      iconWrap.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>';
+      left.appendChild(iconWrap);
+
+      const textWrap = document.createElement('div');
+      textWrap.style.minWidth = '0';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'ag-usage-token-card-title';
+      titleEl.textContent = uiStr.usageTokenCardTitle || 'Local Token Analytics Dashboard';
+      const descEl = document.createElement('div');
+      descEl.className = 'ag-usage-token-card-desc';
+      descEl.textContent = uiStr.usageTokenCardDesc || '';
+      textWrap.appendChild(titleEl);
+      textWrap.appendChild(descEl);
+      left.appendChild(textWrap);
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'ag-patch-update-btn';
+      openBtn.textContent = uiStr.usageTokenCardBtn || 'Open Token Analytics ↗';
+      openBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          window.__ag_open_token_analytics_sidecar?.();
+        } catch (e) {}
+      });
+
+      card.appendChild(left);
+      card.appendChild(openBtn);
     }
 
     function ensureAppearanceWarmNightToggle(root, forceRemount = false) {
@@ -7054,6 +8218,8 @@
         syncAppearanceWarmNightToggle();
       } else {
         syncSettingsAppearanceUpdateDot();
+        syncAdvancedAndBaseThemeHierarchyUi();
+        syncUsagePageTokenAnalyticsCard();
       }
     }
 
@@ -7089,7 +8255,7 @@
         } catch (e) {}
       }
       const APPEARANCE_SKIP_SELECTOR =
-        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
+        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
       const scheduleAppearanceGroupScan = () => {
         if (document.hidden || typeof requestAnimationFrame !== 'function') {
           if (!window.__ag_appearance_scan_timer) {
@@ -9200,7 +10366,7 @@
     }
 
     const CONTAINER_IMMUTABLE_EXCLUDE_SELECTOR =
-      'code, pre, kbd, samp, style, script, noscript, [data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .monaco-editor, .monaco-diff-editor, .view-lines, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, .code-line .line-content, .code-line .token, [data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], [data-testid="side-question-followup-user"], [data-testid="comment-card-text"], [data-testid="automation-name"], [data-testid="automation-instructions-text"], [data-testid="automation-command-text"], [data-testid="dynamic-oauth-callback-uri"], [data-testid="live-browser-tab-address"], [data-testid="workspace-trust-folder"], [data-testid="computer-confirmation-agent"], [data-testid="computer-confirmation-message"], [data-testid="computer-app-policy-message"], [data-testid="step-plan-item"], [data-testid="live-transcript"], [data-testid="voice-transcript-summary-lead"], [data-testid="voice-transcript-summary-point"], [data-testid="project-header"] span.truncate, [data-testid^="credential-row-"] [data-testid="credential-scope-display"], [data-testid="credential-host-chips"], [data-testid="chat-credential-card-hosts"], [data-testid="chat-mention-chip"], [data-testid^="chat-mention-option-"], [data-testid="session-speaker-label"], [data-testid="session-ref-title"], [data-testid="sidebar-agent-row-summary"], [data-testid="sidebar-agent-row-provisioning-status"], [data-testid="conversation-hover-card-machine-name"], [data-testid="mobile-deployment-name"], [data-testid="breadcrumb-collapsible-label"], [data-testid="side-question-tab-header-name"], [data-testid="subagent-tab-header-title"], [data-testid="branch-pill-label"], [data-testid="branch-repo-label"], [data-testid="file-title-name"], [data-testid="builtin-browser-download-dir-value"], [data-testid="webview-download-filename"], [data-testid="background-task-command"], [data-testid="ssh-host-label"], [data-testid="ssh-config-file-name"], #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], #ag-live-metrics-tooltip, #ag-token-nav-section, #ag-token-analytics-panel, #ag-quota-panel-token-btn, #ag-ta-tooltip, [data-ag-token-ui], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"], [data-ag-no-i18n], [data-ag-plugin-ui], [data-ag-sb-ui], [data-ag-quota-ui], #ag-sb-recent-list-wrap, #ag-sb-kebab-menu, #ag-sb-kebab-submenu, #ag-sb-delete-backdrop, .msg-body, #raw, [data-testid="swarm-raw"], #swarm-title';
+      'code, pre, kbd, samp, style, script, noscript, [data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .monaco-editor, .monaco-diff-editor, .view-lines, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, .code-line .line-content, .code-line .token, [data-uri^="file:"], [data-uri^="vscode-"], a.inline-pill[href^="file:"], a.inline-pill[href^="vscode-"], [data-testid="side-question-followup-user"], [data-testid="comment-card-text"], [data-testid="automation-name"], [data-testid="automation-instructions-text"], [data-testid="automation-command-text"], [data-testid="dynamic-oauth-callback-uri"], [data-testid="live-browser-tab-address"], [data-testid="workspace-trust-folder"], [data-testid="computer-confirmation-agent"], [data-testid="computer-confirmation-message"], [data-testid="computer-app-policy-message"], [data-testid="step-plan-item"], [data-testid="live-transcript"], [data-testid="voice-transcript-summary-lead"], [data-testid="voice-transcript-summary-point"], [data-testid="project-header"] span.truncate, [data-testid^="credential-row-"] [data-testid="credential-scope-display"], [data-testid="credential-host-chips"], [data-testid="chat-credential-card-hosts"], [data-testid="chat-mention-chip"], [data-testid^="chat-mention-option-"], [data-testid="session-speaker-label"], [data-testid="session-ref-title"], [data-testid="sidebar-agent-row-summary"], [data-testid="sidebar-agent-row-provisioning-status"], [data-testid="sidebar-agent-row-trailing"], [data-testid="sidebar-wsl-label"], [data-testid="sidebar-agent-hover-card-title"], [data-testid="credential-scope-display"], [data-testid="computer-app-policy-path"], [data-testid="computer-app-policy-signer"], [data-testid="configure-branches-folder-label"], [data-testid="custom-mcp-server-name"], [data-testid="custom-mcp-server-url"], [data-testid="custom-mcp-server-url-readonly"], [data-testid="custom-mcp-server-client-id"], [data-testid="custom-mcp-server-client-secret"], [data-testid="permission-upload-file-label"], [data-testid="permission-upload-file-path"], [data-testid="permission-upload-file-stem"], [data-testid="permission-upload-file-tail"], [data-testid="rc-pairing-code"], [data-testid^="rc-device-row-"], [data-testid="chat-composer-context-folder"], [data-testid="chat-composer-zipping-folder"], [data-testid="declared-permissions-arg-folder"], [data-testid="external-link-confirm-uri"], [data-testid="coordinator-settings-name"], [data-testid="mobile-plugin-view-title"], [data-testid="new-sidecar-name"], [data-testid="new-sidecar-project"], [data-testid="conversation-hover-card-machine-name"], [data-testid="mobile-deployment-name"], [data-testid="breadcrumb-collapsible-label"], [data-testid="side-question-tab-header-name"], [data-testid="subagent-tab-header-title"], [data-testid="branch-pill-label"], [data-testid="branch-repo-label"], [data-testid="file-title-name"], [data-testid="builtin-browser-download-dir-value"], [data-testid="webview-download-filename"], [data-testid="background-task-command"], [data-testid="ssh-host-label"], [data-testid="ssh-config-file-name"], [data-testid="custom-view-pane-title"], [data-testid="plugin-view-title-bar-title"], [data-testid="voice-picker-name"], [data-testid="voice-settings-name"], [data-testid="bottom-terminal-panel-title"], [data-testid="url-security-host"], [data-testid="csv-scroll-viewport"], #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], #ag-live-metrics-tooltip, #ag-token-nav-section, #ag-token-analytics-panel, #ag-quota-panel-token-btn, #ag-ta-tooltip, [data-ag-token-ui], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-ag-no-i18n], [data-ag-plugin-ui], [data-ag-sb-ui], [data-ag-quota-ui], #ag-sb-recent-list-wrap, #ag-sb-kebab-menu, #ag-sb-kebab-submenu, #ag-sb-delete-backdrop, .msg-body, #raw, [data-testid="swarm-raw"], #swarm-title';
     const TEXT_IMMUTABLE_EXCLUDE_SELECTOR =
       'textarea, input, [contenteditable="true"], [data-testid="conversation-navigator-turn"], ' +
       CONTAINER_IMMUTABLE_EXCLUDE_SELECTOR;
@@ -9582,10 +10748,112 @@
       'CANVAS'
     ]);
 
+    const BUILTIN_SETTINGS_NAV_TESTIDS = new Set([
+      'settings-nav-item-Account',
+      'settings-nav-item-Permissions',
+      'settings-nav-item-DoNotUseOneMoment',
+      'settings-nav-item-General',
+      'settings-nav-item-Appearance',
+      'settings-nav-item-Browser',
+      'settings-nav-item-Notifications',
+      'settings-nav-item-Provide Feedback',
+      'settings-nav-item-Customizations',
+      'settings-nav-item-Models',
+      'settings-nav-item-models',
+      'settings-nav-item-Usage',
+      'settings-nav-item-usage',
+      'settings-nav-item-Voice',
+      'settings-nav-item-Shortcuts',
+      'settings-nav-item-Import',
+      'settings-nav-item-Credentials',
+      'settings-nav-item-App',
+      'settings-nav-item-Project General',
+      'settings-nav-item-Project Folders',
+      'settings-nav-item-Project Agent',
+      'settings-nav-item-Workspace General',
+      'settings-nav-item-Workspace Folders',
+      'settings-nav-item-Workspace Agent',
+      'settings-nav-item-Shortcuts',
+      'settings-nav-item-Jetski Chat',
+      'settings-nav-item-Developer',
+      'settings-nav-item-Projects',
+      'settings-nav-item-Agents',
+      'settings-nav-item-Environments',
+      'settings-nav-item-Running',
+      'settings-nav-item-Credentials',
+      'settings-nav-item-AgentAccess',
+      'settings-nav-item-Voice',
+      'settings-nav-item-Import',
+      'settings-nav-item-Conversations',
+      'settings-nav-item-CLI Project'
+    ]);
+
+    const USER_WORKSPACE_SECTION_HEADINGS = new Set([
+      'Workspaces',
+      '工作区',
+      'Projects',
+      '项目管理'
+    ]);
+
+    const BUILTIN_SETTINGS_SECTION_HEADINGS = new Set([
+      'Preferences',
+      '偏好设置',
+      'Agent',
+      '智能体',
+      'System',
+      '系统',
+      'Not in Project',
+      '未关联项目',
+      'Settings',
+      '系统设置'
+    ]);
+
+    function isUserSettingsWorkspaceNav(el) {
+      if (!el || typeof el.closest !== 'function') return false;
+      const navBtn = el.closest('[data-testid^="settings-nav-item-"]');
+      if (!navBtn) return false;
+      // 1. 优先按 2.42.0 真实 DOM 分组标题判定（宽侧栏 uBd: div.group -> div.flex-col -> prevElementSibling h2；窄抽屉 Dzd: 同级前方 Bzd 分组头）
+      // 既能在用户项目真名为 "Browser"/"Voice"/"Models" 时 100% 防误翻，又不会把未来 2.43+ 新增的官方内置设置页误判为工作区而拦截汉化。
+      const itemWrap = navBtn.parentElement;
+      const groupList =
+        itemWrap && itemWrap !== navBtn && !itemWrap.hasAttribute('data-testid') ? itemWrap.parentElement : itemWrap;
+      if (groupList && groupList.previousElementSibling) {
+        const h2 =
+          groupList.previousElementSibling.tagName === 'H2'
+            ? groupList.previousElementSibling
+            : typeof groupList.previousElementSibling.querySelector === 'function'
+              ? groupList.previousElementSibling.querySelector('h2')
+              : null;
+        if (h2) {
+          const secText = String(h2.textContent || '').trim();
+          if (USER_WORKSPACE_SECTION_HEADINGS.has(secText)) return true;
+          if (BUILTIN_SETTINGS_SECTION_HEADINGS.has(secText)) return false;
+        }
+      }
+      // 窄窗抽屉 Dzd 同级扁平列表：向前查找最近一个非 nav-item 分组头
+      let prev = navBtn.previousElementSibling;
+      let hop = 0;
+      while (prev && hop < 24) {
+        hop++;
+        const prevTid = prev.getAttribute && prev.getAttribute('data-testid');
+        if (!prevTid || !prevTid.startsWith('settings-nav-item-')) {
+          const hdrText = String(prev.textContent || '').trim();
+          if (USER_WORKSPACE_SECTION_HEADINGS.has(hdrText)) return true;
+          if (BUILTIN_SETTINGS_SECTION_HEADINGS.has(hdrText)) return false;
+          break;
+        }
+        prev = prev.previousElementSibling;
+      }
+      // 2. 无分组头（如底部独立项或单元测试合成孤立节点）时回退内置 testid 集合
+      const tid = navBtn.getAttribute('data-testid');
+      return Boolean(tid && !BUILTIN_SETTINGS_NAV_TESTIDS.has(tid));
+    }
+
     function isExcludedElement(el, batchSafeSet) {
       if (!el || el.nodeType !== 1) return true;
       if (FAST_EXCL_TAGS.has(el.tagName)) return true;
       if (isPdfSubtree(el)) return true;
+      if (isUserSettingsWorkspaceNav(el)) return true;
       if (immutableTextExclCache.get(el) === true) return true;
       if (batchSafeSet && batchSafeSet.has(el)) return false;
       if (el.closest(TEXT_IMMUTABLE_EXCLUDE_SELECTOR)) {
@@ -9616,6 +10884,7 @@
     function canTranslateElementAttrs(el, batchSafeSet) {
       if (!el || el.nodeType !== 1) return false;
       if (isPdfSubtree(el)) return false;
+      if (isUserSettingsWorkspaceNav(el)) return false;
       if (isMarkdownChromeAttrTarget(el)) return true;
       if (isFormAttrTarget(el)) {
         if (immutableContainerExclCache.get(el) === true) return false;
@@ -9845,6 +11114,21 @@
             ).replace(/[。.]+$/, '');
             return raw.replace(trimmed, () => '允许“' + actZh + '”吗？');
           }
+        }
+      }
+
+      if (contextEl && typeof contextEl.closest === 'function') {
+        if (contextEl.tagName === 'H2' && contextEl.closest('[data-testid="settings-sidebar"]')) {
+          if (trimmed === 'System') return raw.replace(trimmed, '系统');
+          if (trimmed === 'Preferences') return raw.replace(trimmed, '偏好设置');
+          if (trimmed === 'Agent') return raw;
+        }
+        if (
+          trimmed === 'Voice' &&
+          (contextEl.closest('[data-testid="settings-nav-item-Voice"], [data-testid="settings-search-results"]') ||
+            (contextEl.tagName === 'H1' && contextEl.closest('[role="dialog"], .settings-modal-container')))
+        ) {
+          return raw.replace(trimmed, '语音设置');
         }
       }
 
@@ -10985,6 +12269,14 @@
       acceptNode(node) {
         if (node.nodeType === 1) {
           if (isPdfSubtree(node)) return NodeFilter.FILTER_REJECT;
+          if (
+            node.tagName === 'BUTTON' &&
+            node.hasAttribute &&
+            node.hasAttribute('data-testid') &&
+            isUserSettingsWorkspaceNav(node)
+          ) {
+            return NodeFilter.FILTER_REJECT;
+          }
           if (node.matches && node.matches(EXCLUDE_SELECTOR)) {
             if (node.isConnected && node.matches(TEXT_IMMUTABLE_EXCLUDE_SELECTOR)) {
               immutableTextExclCache.set(node, true);
@@ -11786,7 +13078,9 @@
 
     function applyI18nDomState() {
       if (!document.body) return;
-      if (isUiEnglish()) {
+      const suspendDomI18n = isUiEnglish() || isHostNativeNonEnLocale();
+      window.__ag_i18n_dom_scanning_active = !suspendDomI18n;
+      if (suspendDomI18n) {
         dirtyRoots.clear();
         pending = false;
         if (flushRafId) {
@@ -11805,15 +13099,27 @@
           } catch (e) {}
         }
         if (IS_SWARM_PLUGIN_FRAME) {
-          if (swarmShieldCleanups.length === 0 && typeof window.__ag_cleanup_swarm_dom_shields === 'function') {
-            try {
-              window.__ag_cleanup_swarm_dom_shields(true);
-            } catch (e) {}
-          }
-          for (let i = 0; i < swarmShieldRefreshers.length; i++) {
-            try {
-              swarmShieldRefreshers[i]();
-            } catch (e) {}
+          if (!isUiEnglish()) {
+            if (swarmShieldCleanups.length === 0) {
+              installSwarmDomShields();
+            } else {
+              for (let i = 0; i < swarmShieldRefreshers.length; i++) {
+                try {
+                  swarmShieldRefreshers[i]();
+                } catch (e) {}
+              }
+            }
+          } else {
+            if (swarmShieldCleanups.length === 0 && typeof window.__ag_cleanup_swarm_dom_shields === 'function') {
+              try {
+                window.__ag_cleanup_swarm_dom_shields(true);
+              } catch (e) {}
+            }
+            for (let i = 0; i < swarmShieldRefreshers.length; i++) {
+              try {
+                swarmShieldRefreshers[i]();
+              } catch (e) {}
+            }
           }
         }
         restoreAllTranslations(document.body);
@@ -11844,7 +13150,7 @@
     window.__ag_apply_i18n_dom_state = applyI18nDomState;
 
     if (document.body) {
-      if (!isUiEnglish()) {
+      if (!isUiEnglish() && !isHostNativeNonEnLocale()) {
         try {
           const restoredRootSelector = '.code-line .line-content, .code-line .token, .view-lines';
           const excludedCodeNodes = document.body.querySelectorAll(restoredRootSelector);
@@ -12258,6 +13564,7 @@
         '.monaco-diff-editor',
         '.xterm',
         '.file-viewer-root',
+        '[data-testid="csv-file-viewer"]',
         '[data-testid="conversation-list-sidebar"]',
         '[data-testid="conversation-row-sidebar"]',
         '[data-testid="conversation-row-history"]',
@@ -16097,15 +17404,25 @@
     };
     const findModelsNavItem = (modal) => {
       if (!modal) return null;
-      const exact =
+      // Antigravity 2.43.0+ split `Models & Usage` into `Models` and `Usage`, moving plan, credits & quota into `Usage`
+      const usageExact =
+        modal.querySelector('[data-testid="settings-nav-item-Usage"]') ||
+        modal.querySelector('[data-testid="settings-nav-item-usage"]');
+      if (usageExact) return usageExact;
+      const modelsExact =
         modal.querySelector('[data-testid="settings-nav-item-Models"]') ||
         modal.querySelector('[data-testid="settings-nav-item-models"]');
-      if (exact) return exact;
+      if (modelsExact) return modelsExact;
       const items = modal.querySelectorAll('[data-testid^="settings-nav-item-"]');
       for (let i = 0; i < items.length; i++) {
         const el = items[i];
         const text = `${el.getAttribute('data-testid') || ''} ${el.textContent || ''}`;
-        if (/models|usage|模型|用量/i.test(text)) return el;
+        if (/\busage\b|用量/i.test(text)) return el;
+      }
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i];
+        const text = `${el.getAttribute('data-testid') || ''} ${el.textContent || ''}`;
+        if (/models|模型/i.test(text)) return el;
       }
       return null;
     };
@@ -17119,15 +18436,8 @@
     const isZh = isZhLang();
     const nowMs = Date.now();
 
-    const head = document.createElement('div');
-    head.className = 'ag-qb-tt-head';
-
     const titleWrap = document.createElement('div');
     titleWrap.className = 'ag-qb-tt-title-wrap';
-    const titleEl = document.createElement('span');
-    titleEl.className = 'ag-qb-tt-title';
-    titleEl.textContent = isZh ? '模型配额' : 'Model Quotas';
-    titleWrap.appendChild(titleEl);
 
     if (quotaState.account?.tierLabel) {
       const badge = document.createElement('span');
@@ -17153,8 +18463,12 @@
       void fetchQuota(true, { manual: true });
     });
 
-    head.appendChild(titleWrap);
-    tt.appendChild(head);
+    if (titleWrap.childNodes.length > 0) {
+      const head = document.createElement('div');
+      head.className = 'ag-qb-tt-head';
+      head.appendChild(titleWrap);
+      tt.appendChild(head);
+    }
 
     if (quotaState.groups.length === 0) {
       const empty = document.createElement('div');
@@ -17374,10 +18688,26 @@
     const actions = document.createElement('div');
     actions.className = 'ag-qb-tt-actions';
 
+    const isSplitUsageHost = (() => {
+      try {
+        const ver = String(window.__APP_CONFIG__?.appVersion || '').trim();
+        const m = ver.match(/^(\d+)\.(\d+)/);
+        if (m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 43))) return true;
+      } catch (e) {}
+      return Boolean(
+        document.querySelector('[data-testid="settings-nav-item-Usage"], [data-testid="model-selector-view-usage"]')
+      );
+    })();
     const modelsBtn = document.createElement('button');
     modelsBtn.type = 'button';
     modelsBtn.className = 'ag-qb-link-btn';
-    modelsBtn.textContent = isZh ? '模型与用量' : 'Models & Usage';
+    modelsBtn.textContent = isSplitUsageHost
+      ? isZh
+        ? '用量与配额'
+        : 'Usage'
+      : isZh
+        ? '模型与用量'
+        : 'Models & Usage';
     modelsBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       closeTooltip();
@@ -17386,7 +18716,9 @@
     actions.appendChild(modelsBtn);
 
     let hasTokenTabBtn = false;
-    if (ctx?.modules?.tokenAnalytics !== false && typeof window.__ag_open_token_analytics_tab === 'function') {
+    const openTokenStatsFn =
+      window.__ag_open_token_analytics_sidecar || window.__ag_open_token_analytics_tab || null;
+    if (ctx?.modules?.tokenAnalytics !== false && typeof openTokenStatsFn === 'function') {
       const taBtn = document.createElement('button');
       taBtn.type = 'button';
       taBtn.className = 'ag-qb-link-btn';
@@ -17396,7 +18728,8 @@
         ev.stopPropagation();
         closeTooltip();
         try {
-          window.__ag_open_token_analytics_tab();
+          const fn = window.__ag_open_token_analytics_sidecar || window.__ag_open_token_analytics_tab;
+          fn?.();
         } catch (e) {}
       });
       actions.appendChild(taBtn);
@@ -17788,6 +19121,8 @@
   // ============================================================================
   // 5. 开放用户自定义前端脚本钩子 (user/custom.js，沙箱异常隔离，同时提供 ctx 与 boot)
   // ============================================================================
+  const injectedPluginStyleCleanupIds = new Set();
+
   window.__AG_PATCH_CTX__ = {
     version: PATCH_VERSION,
     preset: DEFAULT_PRESET,
@@ -17805,8 +19140,107 @@
     get bridgeState() {
       return window.__ag_v620_bridge_state || null;
     },
+    get pluginUpdates() {
+      if (typeof window.__ag_clone_plugin_updates_snapshot === 'function') {
+        return window.__ag_clone_plugin_updates_snapshot(
+          currentUpdateStatus && currentUpdateStatus.pluginUpdates ? currentUpdateStatus.pluginUpdates : null
+        );
+      }
+      return Object.freeze({
+        enabled: false,
+        checking: false,
+        checkedAt: null,
+        count: 0,
+        availableCount: 0,
+        dismissedCount: 0,
+        items: Object.freeze({})
+      });
+    },
+    onPluginUpdatesChange(fn) {
+      if (typeof fn !== 'function') {
+        return () => {};
+      }
+      if (!(window.__ag_plugin_update_listeners instanceof Set)) {
+        window.__ag_plugin_update_listeners = new Set();
+      }
+      window.__ag_plugin_update_listeners.add(fn);
+      const unsubscribe = () => {
+        try {
+          window.__ag_plugin_update_listeners?.delete(fn);
+        } catch (e) {}
+      };
+      window.__ag_cleanup_fns.push(unsubscribe);
+      return unsubscribe;
+    },
     syncPreset: syncChuanbanPreset,
     ensureMetricsPill,
+    injectStyle(id, cssText, options = {}) {
+      const rawKey = String(id || 'default').trim() || 'default';
+      const safeId = 'ag-plugin-style-' + rawKey.replace(/[^a-zA-Z0-9_-]/g, '-');
+      const persistInNative = options == null || options.persistInNative !== false;
+      const autoCleanup = options == null || options.autoCleanup !== false;
+      const nextText = String(cssText ?? '');
+      let el = document.getElementById(safeId);
+      if (!el || el.tagName !== 'STYLE') {
+        if (el) {
+          try {
+            el.remove();
+          } catch (e) {}
+        }
+        el = document.createElement('style');
+        el.id = safeId;
+      }
+      el.setAttribute('data-ag-plugin-style', rawKey);
+      el.setAttribute('data-ag-persist-native', persistInNative ? '1' : '0');
+      if (el.textContent !== nextText) {
+        el.textContent = nextText;
+      }
+      const head = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+      if (head && el.parentNode !== head) {
+        head.appendChild(el);
+      }
+      const isNativeNow = document.documentElement?.getAttribute('data-ag-preset') === 'native';
+      setStyleSheetDisabledState(el, persistInNative ? false : isNativeNow);
+      if (autoCleanup && !injectedPluginStyleCleanupIds.has(safeId)) {
+        injectedPluginStyleCleanupIds.add(safeId);
+        window.__ag_cleanup_fns.push(() => {
+          try {
+            document.getElementById(safeId)?.remove();
+          } catch (e) {}
+        });
+      }
+      return el;
+    },
+    onAppearanceBoxReady(fn) {
+      if (typeof fn !== 'function') {
+        return () => {};
+      }
+      if (!(window.__ag_appearance_box_listeners instanceof Set)) {
+        window.__ag_appearance_box_listeners = new Set();
+      }
+      const entry = { fn, seen: new WeakSet() };
+      window.__ag_appearance_box_listeners.add(entry);
+      const unsubscribe = () => {
+        try {
+          window.__ag_appearance_box_listeners?.delete(entry);
+        } catch (e) {}
+      };
+      window.__ag_cleanup_fns.push(unsubscribe);
+      try {
+        const existingBoxes = document.querySelectorAll('[data-ag-plugin-settings-box="1"]');
+        for (let i = 0; i < existingBoxes.length; i++) {
+          const box = existingBoxes[i];
+          if (!box || entry.seen.has(box)) continue;
+          entry.seen.add(box);
+          try {
+            fn(box, box.parentElement || null);
+          } catch (err) {
+            console.error('[Antigravity Patch] Error in onAppearanceBoxReady:', err);
+          }
+        }
+      } catch (e) {}
+      return unsubscribe;
+    },
     onCleanup(fn) {
       if (typeof fn === 'function') {
         window.__ag_cleanup_fns.push(fn);

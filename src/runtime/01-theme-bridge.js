@@ -75,29 +75,52 @@
     return CHUANBAN_THEMES_BY_ID.get(fallbackId) || CHUANBAN_THEMES_BUNDLE?.themes?.[0] || null;
   }
 
+  const BRIDGE_MIRROR_KEYS = new Set([
+    'jetski.contrast',
+    'jetski.pluginThemePresetCache.v1',
+    'theme-preset-light',
+    'theme-preset-dark',
+    'theme-mode',
+    'jetski.typeface',
+    'agy.locale'
+  ]);
+
+  function getBridgeNativeStorageMirror() {
+    if (!window.__ag_native_storage_mirror || typeof window.__ag_native_storage_mirror !== 'object') {
+      window.__ag_native_storage_mirror = Object.create(null);
+    }
+    return window.__ag_native_storage_mirror;
+  }
+
+  function readBridgeStorageItem(key) {
+    try {
+      const mirror = window.__ag_native_storage_mirror;
+      if (mirror && Object.prototype.hasOwnProperty.call(mirror, key)) {
+        const mv = mirror[key];
+        if (typeof mv === 'string') return mv;
+        if (mv != null) return String(mv);
+      }
+    } catch (e) {}
+    try {
+      return Storage.prototype.getItem.call(localStorage, key);
+    } catch (e) {}
+    return null;
+  }
+
   function readHostContrastLevel() {
     try {
-      const raw = Storage.prototype.getItem.call(localStorage, 'jetski.contrast');
+      const raw = readBridgeStorageItem('jetski.contrast');
       if (raw === '2' || raw === '"2"' || raw === 'strong') return 2;
       if (document.body && document.body.getAttribute('data-agy-contrast') === 'strong') return 2;
+      if (document.documentElement && document.documentElement.getAttribute('data-agy-contrast') === 'strong') return 2;
     } catch (e) {}
     return 1;
   }
 
-  function detectOfficialPluginThemeActive(theme) {
-    if (!theme || IS_SWARM_PLUGIN_FRAME) return false;
-    try {
-      const cacheRaw = Storage.prototype.getItem.call(localStorage, 'jetski.pluginThemePresetCache.v1');
-      if (cacheRaw) {
-        const parsed = JSON.parse(cacheRaw);
-        const slot = parsed?.[theme.mode];
-        if (slot && slot.name === theme.label) return true;
-      }
-      if (document.querySelector) {
-        const nativeWp = document.querySelector('[data-plugin-theme-wallpaper]:not([' + BRIDGE_WALLPAPER_ATTR + '])');
-        if (nativeWp) return true;
-      }
-    } catch (e) {}
+  // v6.3.21 Two-Tier Decoupled Architecture:
+  // Chuanban Advanced Themes NEVER yield to or mix with official `Preset` dropdown entries.
+  // Official `Preset` / `/theme` custom wallpapers run exclusively when the user switches to `[A]` (`native` Base Mode).
+  function detectOfficialPluginThemeActive() {
     return false;
   }
 
@@ -171,6 +194,16 @@
           rootVars['--onyx-selected'] = effCard;
           rootVars['--onyx-key'] = effCard;
         }
+      }
+
+      if (!isDark) {
+        rootVars['--glass-highlight'] = `color-mix(in srgb, ${effCard || '#FAF8F3'} 82%, transparent)`;
+        rootVars['--editor-selection-background'] = `color-mix(in srgb, ${seeds.link || '#3F6E7A'} 22%, transparent)`;
+        rootVars['--editor-comment-selection-background'] = `color-mix(in srgb, ${seeds.link || '#3F6E7A'} 13%, transparent)`;
+      } else {
+        rootVars['--glass-highlight'] = `color-mix(in srgb, ${seeds.foreground || '#F3F0E4'} 7.5%, transparent)`;
+        rootVars['--editor-selection-background'] = `color-mix(in srgb, ${seeds.primary || '#C86D51'} 26%, transparent)`;
+        rootVars['--editor-comment-selection-background'] = `color-mix(in srgb, ${seeds.primary || '#C86D51'} 16%, transparent)`;
       }
 
       if (!isStrong && ext.onyxExactOverrides) {
@@ -294,7 +327,7 @@
     if (wpEl) wpEl.remove();
     syncChatWallpaperBodyAttr(false);
     if (document.documentElement) {
-      for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed']) {
+      for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed', 'data-ag-contrast']) {
         document.documentElement.removeAttribute(a);
       }
     }
@@ -362,6 +395,13 @@
         if (htmlEl.getAttribute(k) !== v) {
           htmlEl.setAttribute(k, v);
         }
+      }
+      if (Number(contrast) === 2) {
+        if (htmlEl.getAttribute('data-ag-contrast') !== 'strong') {
+          htmlEl.setAttribute('data-ag-contrast', 'strong');
+        }
+      } else {
+        htmlEl.removeAttribute('data-ag-contrast');
       }
     }
 
@@ -448,4 +488,181 @@
     } else if (typeof document.addEventListener === 'function') {
       document.addEventListener('DOMContentLoaded', attachBrowserHoleWatcher, { once: true });
     }
+  }
+
+  // 2.41.3+ Windows/Desktop moved `jetski.contrast` / pluginThemePresetCache into Electron IPC nativeStorage (`app_storage.json`)
+  if (!IS_SWARM_PLUGIN_FRAME) {
+    try {
+      const ns = window.nativeStorage;
+      if (ns && typeof ns.getItems === 'function') {
+        let bridgeStorageDisposed = false;
+        let bridgeSyncQueued = null;
+        let bridgeInitialSnapshotLoaded = false;
+        let internalStorageSanitizing = false;
+        const mirror = getBridgeNativeStorageMirror();
+
+        const sanitizeRetiredChuanbanOfficialPresets = (items) => {
+          if (!items || typeof items !== 'object' || typeof ns.updateItems !== 'function') return;
+          const cleanupPatch = {};
+          let needsCleanup = false;
+          if (typeof items['theme-preset-light'] === 'string' && /^Chuanban\s*·/i.test(items['theme-preset-light'].trim())) {
+            cleanupPatch['theme-preset-light'] = 'Default Light';
+            needsCleanup = true;
+          }
+          if (typeof items['theme-preset-dark'] === 'string' && /^Chuanban\s*·/i.test(items['theme-preset-dark'].trim())) {
+            cleanupPatch['theme-preset-dark'] = 'Default Dark';
+            needsCleanup = true;
+          }
+          if (typeof items['jetski.pluginThemePresetCache.v1'] === 'string' && items['jetski.pluginThemePresetCache.v1'].includes('Chuanban ·')) {
+            try {
+              const parsed = JSON.parse(items['jetski.pluginThemePresetCache.v1']);
+              let dirtyCache = false;
+              if (parsed && typeof parsed === 'object') {
+                if (parsed.light && typeof parsed.light.name === 'string' && /^Chuanban\s*·/i.test(parsed.light.name.trim())) {
+                  delete parsed.light;
+                  dirtyCache = true;
+                }
+                if (parsed.dark && typeof parsed.dark.name === 'string' && /^Chuanban\s*·/i.test(parsed.dark.name.trim())) {
+                  delete parsed.dark;
+                  dirtyCache = true;
+                }
+                if (dirtyCache) {
+                  cleanupPatch['jetski.pluginThemePresetCache.v1'] =
+                    parsed.light || parsed.dark ? JSON.stringify(parsed) : null;
+                  needsCleanup = true;
+                }
+              }
+            } catch (e) {}
+          }
+          if (needsCleanup) {
+            internalStorageSanitizing = true;
+            Promise.resolve(ns.updateItems(cleanupPatch))
+              .catch(() => {})
+              .finally(() => {
+                setTimeout(() => {
+                  internalStorageSanitizing = false;
+                }, 120);
+              });
+          }
+        };
+
+        const didUserChangeOfficialBasePreset = (changes, prevSnapshot) => {
+          if (!bridgeInitialSnapshotLoaded || internalStorageSanitizing || !changes || typeof changes !== 'object') {
+            return false;
+          }
+          const presetKeys = ['theme-preset-light', 'theme-preset-dark', 'jetski.pluginThemePresetCache.v1'];
+          for (let i = 0; i < presetKeys.length; i++) {
+            const k = presetKeys[i];
+            if (!Object.prototype.hasOwnProperty.call(changes, k)) continue;
+            const nextRaw = changes[k] == null ? '' : String(changes[k]);
+            const prevRaw = prevSnapshot[k] == null ? '' : String(prevSnapshot[k]);
+            if (nextRaw === prevRaw) continue;
+            if (/^Chuanban\s*·/i.test(nextRaw.trim())) continue;
+            return true;
+          }
+          return false;
+        };
+
+        const triggerBridgeStorageSync = () => {
+          if (bridgeStorageDisposed || bridgeSyncQueued) return;
+          bridgeSyncQueued = setTimeout(() => {
+            bridgeSyncQueued = null;
+            if (bridgeStorageDisposed) return;
+            try {
+              if (typeof window.__AG_PATCH_CTX__?.syncPreset === 'function') {
+                window.__AG_PATCH_CTX__.syncPreset();
+              } else if (typeof window.__ag_sync_preset_fn === 'function') {
+                window.__ag_sync_preset_fn();
+              } else {
+                const st = window.__ag_v620_bridge_state;
+                const theme = st && st.active && st.themeId ? CHUANBAN_THEMES_BY_ID.get(st.themeId) : null;
+                if (theme) {
+                  applyChuanbanThemeBridge({
+                    isNative: false,
+                    isDark: theme.mode === 'dark',
+                    lightPreset: theme.mode === 'light' ? st.legacyPresetId || theme.id : undefined,
+                    darkPreset: theme.mode === 'dark' ? st.legacyPresetId || theme.id : undefined
+                  });
+                }
+              }
+            } catch (e) {}
+          }, 0);
+        };
+
+        const applyNativeStorageBatch = (entries) => {
+          if (!entries || typeof entries !== 'object') return false;
+          let changed = false;
+          for (const key of BRIDGE_MIRROR_KEYS) {
+            if (!Object.prototype.hasOwnProperty.call(entries, key)) continue;
+            const raw = entries[key];
+            if (raw === null || raw === undefined) {
+              if (Object.prototype.hasOwnProperty.call(mirror, key)) {
+                delete mirror[key];
+                changed = true;
+              }
+            } else {
+              const nextStr = typeof raw === 'string' ? raw : String(raw);
+              if (mirror[key] !== nextStr) {
+                mirror[key] = nextStr;
+                changed = true;
+              }
+            }
+          }
+          return changed;
+        };
+
+        Promise.resolve(ns.getItems())
+          .then((items) => {
+            if (bridgeStorageDisposed) return;
+            const changed = applyNativeStorageBatch(items);
+            bridgeInitialSnapshotLoaded = true;
+            sanitizeRetiredChuanbanOfficialPresets(items);
+            if (changed) {
+              triggerBridgeStorageSync();
+            }
+          })
+          .catch(() => {
+            bridgeInitialSnapshotLoaded = true;
+          });
+
+        let unsubNativeStorage = null;
+        if (typeof ns.onChanged === 'function') {
+          unsubNativeStorage = ns.onChanged((changes) => {
+            if (bridgeStorageDisposed) return;
+            const prevSnapshot = Object.assign(Object.create(null), mirror);
+            const userPickedOfficialBase = didUserChangeOfficialBasePreset(changes, prevSnapshot);
+            const changed = applyNativeStorageBatch(changes);
+            if (userPickedOfficialBase) {
+              const curPreset = document.documentElement?.getAttribute('data-ag-preset');
+              const settingsDialogOpen = Boolean(
+                document.querySelector && document.querySelector('[role="dialog"]:not([data-closed]):not([hidden])')
+              );
+              if (settingsDialogOpen && curPreset && curPreset !== 'native' && typeof window.__ag_auto_yield_to_base_theme === 'function') {
+                window.__ag_auto_yield_to_base_theme();
+                return;
+              }
+            }
+            if (changed) {
+              triggerBridgeStorageSync();
+            }
+          });
+        }
+
+        if (Array.isArray(window.__ag_cleanup_fns)) {
+          window.__ag_cleanup_fns.push(() => {
+            bridgeStorageDisposed = true;
+            if (bridgeSyncQueued) {
+              clearTimeout(bridgeSyncQueued);
+              bridgeSyncQueued = null;
+            }
+            if (typeof unsubNativeStorage === 'function') {
+              try {
+                unsubNativeStorage();
+              } catch (e) {}
+              unsubNativeStorage = null;
+            }
+          });
+        }
+      }
+    } catch (e) {}
   }
