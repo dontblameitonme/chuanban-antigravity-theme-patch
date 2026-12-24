@@ -245,8 +245,15 @@
     } else if (Array.isArray(quotaState.groups) && quotaState.groups.length > 0) {
       bodyHtml = quotaState.groups
         .map((g) => {
-          const title = esc(g.poolKey || g.name || 'Quota');
-          const rows = (Array.isArray(g.buckets) ? g.buckets : [])
+          const title = esc(g.displayName || g.poolKey || g.name || 'Quota');
+          const sortedBuckets = (Array.isArray(g.buckets) ? g.buckets.slice() : []).sort((a, b) => {
+            const ord = (x) => {
+              const w = String(x && x.window || '').toLowerCase();
+              return w === '5h' ? 0 : w === 'weekly' ? 1 : 2;
+            };
+            return ord(a) - ord(b);
+          });
+          const rows = sortedBuckets
             .map((b) => {
               const frac = b.remainingFraction;
               const pct = frac != null && Number.isFinite(Number(frac)) ? Math.round(Number(frac) * 100) : null;
