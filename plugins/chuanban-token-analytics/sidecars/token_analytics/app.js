@@ -2,7 +2,7 @@
   const state = {
     scope: "all",
     range: "30d",
-    metric: "weighted", // weighted | total | billable | calls
+    metric: "total", // total | weighted | billable | calls
     dailyMode: "heatmap", // heatmap | bars
     tab: "models", // models | scenarios | projects | conversations
     modelGroup: "models", // models | pools
@@ -45,19 +45,19 @@
       rangeLabels: { today: "今天", "7d": "7天", "30d": "30天", "90d": "90天", all: "全部" },
       metricLabels: { weighted: "等效成本", total: "总 Token", billable: "净增消耗", calls: "调用次数" },
       metricKpiTitles: {
-        weighted: "等效成本（默认）",
-        total: "总 Token 数",
+        weighted: "等效成本",
+        total: "总 Token 数（默认）",
         billable: "净增消耗",
         calls: "总调用次数",
       },
       metricTips: {
         weighted: [
-          "等效成本（默认主指标）",
+          "等效成本",
           "新输入 × 1 + 缓存读取 × 0.1 + 输出(含思考) × 6",
           "综合折算缓存省钱（0.1 倍）与生成昂贵（6 倍），最贴近真实额度压力。",
         ],
         total: [
-          "总 Token 数",
+          "总 Token 数（默认主指标）",
           "新输入 + 缓存读取 + 输出(含思考)",
           "模型单轮吞吐的全部上下文与回复账面总字数（含历史缓存重读）。",
         ],
@@ -141,19 +141,19 @@
       rangeLabels: { today: "Today", "7d": "7d", "30d": "30d", "90d": "90d", all: "All" },
       metricLabels: { weighted: "Equiv. Cost", total: "Total Tokens", billable: "Net New", calls: "API Calls" },
       metricKpiTitles: {
-        weighted: "Equiv. Cost (Default)",
-        total: "Total Tokens",
+        weighted: "Equiv. Cost",
+        total: "Total Tokens (Default)",
         billable: "Net New Usage",
         calls: "Total API Calls",
       },
       metricTips: {
         weighted: [
-          "Equiv. Cost (Default)",
+          "Equiv. Cost",
           "Uncached In × 1 + Cache Read × 0.1 + Output (+Think) × 6",
           "Weights cache savings (0.1×) and expensive generation (6×) to reflect true compute pressure.",
         ],
         total: [
-          "Total Tokens",
+          "Total Tokens (Default)",
           "Uncached In + Cache Read + Output (+Think)",
           "Gross token throughput across all turns including cached context.",
         ],
@@ -854,7 +854,7 @@
     $("kpi-grid").innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">
-          <span>${esc(s.metricKpiTitles[state.metric] || s.metricKpiTitles.weighted)}</span>
+          <span>${esc(s.metricKpiTitles[state.metric] || s.metricKpiTitles.total)}</span>
           <span class="kpi-help-dot" data-tip-kind="metric" data-metric="${state.metric}">?</span>
         </div>
         <div class="kpi-main-row">
