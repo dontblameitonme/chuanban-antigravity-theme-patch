@@ -209,6 +209,148 @@
 
   const historyMap = loadHistoryMap();
 
+  // Official Account Quota state (queried on-demand via core's agy usage binding)
+  const quotaState = {
+    loading: false,
+    groups: null,
+    errorCode: null,
+    error: null,
+    fetchedAt: 0,
+    reqId: null
+  };
+
+  function fmtResetCountdown(resetSec) {
+    const sec = Number(resetSec) || 0;
+    if (sec <= 0) return '';
+    const diff = Math.max(0, Math.round(sec - Date.now() / 1000));
+    if (diff <= 0) return 'now';
+    const d = Math.floor(diff / 86400);
+    const h = Math.floor((diff % 86400) / 3600);
+    const m = Math.floor((diff % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${Math.max(1, m)}m`;
+  }
+
+  function quotaTier(pct) {
+    if (pct < 20) return 'crit';
+    if (pct < 50) return 'warn';
+    return 'ok';
+  }
+
+  function renderQuotaSectionHtml() {
+    let bodyHtml = '';
+    if (quotaState.loading) {
+      bodyHtml = `<div class="ag-pt-quota-note">Querying official agy CLI…</div>`;
+    } else if (Array.isArray(quotaState.groups) && quotaState.groups.length > 0) {
+      bodyHtml = quotaState.groups
+        .map((g) => {
+          const title = esc(g.poolKey || g.name || 'Quota');
+          const rows = (Array.isArray(g.buckets) ? g.buckets : [])
+            .map((b) => {
+              const frac = b.remainingFraction;
+              const pct = frac != null && Number.isFinite(Number(frac)) ? Math.round(Number(frac) * 100) : null;
+              const wRaw = String(b.window || '').toLowerCase();
+              const winLbl = wRaw === '5h' ? '5h' : wRaw === 'weekly' ? 'Week' : esc(b.window || 'Limit');
+              const tier = pct == null ? 'ok' : quotaTier(pct);
+              const fillW = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+              const resetStr = fmtResetCountdown(b.resetSec);
+              return (
+                `<div class="ag-pt-quota-bar-row">` +
+                `<span class="ag-pt-quota-win">${winLbl}</span>` +
+                `<span class="ag-pt-quota-track"><span class="ag-pt-quota-fill ag-pt-q-${tier}" style="width:${fillW}%"></span></span>` +
+                `<span class="ag-pt-quota-pct">${pct == null ? '—' : pct + '%'}</span>` +
+                `<span class="ag-pt-quota-reset">${esc(resetStr)}</span>` +
+                `</div>`
+              );
+            })
+            .join('');
+          return `<div class="ag-pt-quota-pool"><div class="ag-pt-quota-pool-name">${title}</div>${rows}</div>`;
+        })
+        .join('');
+    } else if (quotaState.errorCode === 'cli_not_found') {
+      bodyHtml = `<div class="ag-pt-quota-note">Official agy CLI not installed. Install it from Antigravity command palette, then click Retry.</div>`;
+    } else if (quotaState.errorCode === 'cli_not_logged_in') {
+      bodyHtml = `<div class="ag-pt-quota-note">agy CLI not signed in. Sign in via terminal, then click Retry.</div>`;
+    } else if (quotaState.errorCode === 'cli_outdated') {
+      bodyHtml = `<div class="ag-pt-quota-note">agy CLI outdated (&gt;= 1.5.22 required). Run agy update.</div>`;
+    } else if (quotaState.errorCode) {
+      bodyHtml = `<div class="ag-pt-quota-note">${esc(quotaState.error || 'Quota unavailable. Click Retry.')}</div>`;
+    } else {
+      bodyHtml = `<div class="ag-pt-quota-note">Click Refresh to query live remaining quota.</div>`;
+    }
+
+    const btnLabel = quotaState.loading ? '…' : quotaState.errorCode ? 'Retry' : quotaState.groups ? '↻' : 'Query';
+    return (
+      `<div class="ag-pt-quota-wrap">` +
+      `<div class="ag-pt-sub-hdr"><span>Account Quota</span><button type="button" class="ag-pt-quota-btn" data-ag-pt-quota-refresh="1"${quotaState.loading ? ' disabled' : ''}>${btnLabel}</button></div>` +
+      bodyHtml +
+      `</div>`
+    );
+  }
+
+  function triggerQuotaQuery(force = false) {
+    if (quotaState.loading) return;
+    const now = Date.now();
+    if (!force && quotaState.fetchedAt > 0 && now - quotaState.fetchedAt < 60000) return;
+    if (typeof window.__agQueryOfficialQuota !== 'function') {
+      quotaState.errorCode = 'binding_unavailable';
+      quotaState.error = 'Quota binding unavailable';
+      quotaState.fetchedAt = now;
+      if (activeKind === 'stats' && activeAnchor && popoverEl.classList.contains('ag-pt-open')) {
+        renderPopoverContent('stats', chipDataMap.get(activeAnchor));
+        positionPopover(activeAnchor);
+      }
+      return;
+    }
+    const reqId = `ptq-${now}-${Math.random().toString(36).slice(2, 6)}`;
+    quotaState.loading = true;
+    quotaState.reqId = reqId;
+    if (activeKind === 'stats' && activeAnchor && popoverEl.classList.contains('ag-pt-open')) {
+      renderPopoverContent('stats', chipDataMap.get(activeAnchor));
+      positionPopover(activeAnchor);
+    }
+    try {
+      window.__agQueryOfficialQuota(reqId);
+    } catch (e) {
+      quotaState.loading = false;
+      quotaState.errorCode = 'cli_error';
+      quotaState.error = String(e && e.message ? e.message : e);
+      quotaState.fetchedAt = Date.now();
+    }
+  }
+
+  const origQuotaResult = typeof window.__ag_on_official_quota_result === 'function' ? window.__ag_on_official_quota_result : null;
+  if (!origQuotaResult || !origQuotaResult.__agPtQuotaWrapped) {
+    const wrappedQuota = function (payload) {
+      if (payload && typeof payload === 'object') {
+        const isOurs = payload.reqId && payload.reqId === quotaState.reqId;
+        if (isOurs || (payload.ok && Array.isArray(payload.groups) && payload.groups.length > 0)) {
+          quotaState.loading = false;
+          quotaState.fetchedAt = Date.now();
+          if (payload.ok && Array.isArray(payload.groups) && payload.groups.length > 0) {
+            quotaState.groups = payload.groups;
+            quotaState.errorCode = null;
+            quotaState.error = null;
+          } else if (isOurs) {
+            quotaState.errorCode = payload.errorCode || 'cli_error';
+            quotaState.error = payload.error || null;
+          }
+          if (activeKind === 'stats' && activeAnchor && popoverEl.classList.contains('ag-pt-open')) {
+            renderPopoverContent('stats', chipDataMap.get(activeAnchor));
+            positionPopover(activeAnchor);
+          }
+        }
+      }
+      if (origQuotaResult) {
+        return origQuotaResult.apply(this, arguments);
+      }
+    };
+    wrappedQuota.__agPtQuotaWrapped = true;
+    wrappedQuota.__agOrigQuota = origQuotaResult;
+    window.__ag_on_official_quota_result = wrappedQuota;
+  }
+
   function recordHistorySample(cid, stats) {
     if (!cid || !stats || !(stats.calls > 0)) return [];
     const list = Array.isArray(historyMap[cid]) ? historyMap[cid] : [];
@@ -517,6 +659,7 @@
       `</div>` +
       `</div>` +
       splitHtml +
+      renderQuotaSectionHtml() +
       `<div class="ag-pt-foot ag-pt-foot-3">` +
       `<span>TTFT <b>${esc(d.ttftStr || '-')}</b></span>` +
       `<span>Stream <b>${esc(d.streamDurStr || '-')}</b></span>` +
@@ -608,7 +751,19 @@
     renderPopoverContent(kind, data);
     popoverEl.classList.add('ag-pt-open');
     requestAnimationFrame(() => positionPopover(chip));
+    if (kind === 'stats' && quotaState.fetchedAt === 0 && !quotaState.loading) {
+      triggerQuotaQuery(false);
+    }
   }
+
+  function onPopoverClick(ev) {
+    const btn = ev.target && ev.target.closest && ev.target.closest('[data-ag-pt-quota-refresh]');
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    triggerQuotaQuery(true);
+  }
+  popoverEl.addEventListener('click', onPopoverClick);
 
   function onPopoverEnter() {
     clearHideTimer();
@@ -730,7 +885,11 @@
     if (popoverEl) {
       popoverEl.removeEventListener('mouseenter', onPopoverEnter);
       popoverEl.removeEventListener('mouseleave', onPopoverLeave);
+      popoverEl.removeEventListener('click', onPopoverClick);
       popoverEl.remove();
+    }
+    if (window.__ag_on_official_quota_result && window.__ag_on_official_quota_result.__agPtQuotaWrapped) {
+      window.__ag_on_official_quota_result = window.__ag_on_official_quota_result.__agOrigQuota || null;
     }
     document.querySelectorAll('.ag-pt-pills').forEach((el) => el.remove());
     document.querySelectorAll('.ag-pt-enhanced').forEach((el) => el.classList.remove('ag-pt-enhanced'));

@@ -10,7 +10,7 @@
     "i18n": false,
     "metrics": true,
     "metricsOfficialBtn": true,
-    "quotaBar": false,
+    "quotaBar": true,
     "tokenAnalytics": true,
     "perfShield": true,
     "composerWaxSeal": false,
