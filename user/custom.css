@@ -1,21 +1,25 @@
 /* ============================================================================
- * user/custom.css — 用户与执行端 Agent 专属样式改装层
+ * user/custom.css — 用户专属样式改装层
  * 说明：
  * 1. 本文件在 core/theme.css 之后自动追加注入，升级 core/ 内核时永不覆盖本文件。
  * 2. 修改本文件保存后，常驻守护进程会在 2.5 秒内自动检测并热重载生效，无需重启服务。
  * 3. 若排障时怀疑自定义样式冲突，可运行 `node install.mjs verify --safe-mode` 临时隔离。
  * ============================================================================ */
 
-/* 去掉模型选择右侧实时指标胶囊左侧的小竖线，字号对齐底栏 12px，并使用纯 Windows 系统字体 */
+/* 去掉右侧实时指标胶囊左侧的小竖线，字号对齐底栏 12px，并使用纯 Windows 系统字体 */
 html :is(html[data-ag-theme-mode="dark"] body, body.dark) #ag-live-metrics-pill,
 html .ag-live-metrics-pill:not(#__ag_s),
 #ag-live-metrics-pill {
   border-left: none !important;
-  padding-left: 6px !important;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
   font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
   font-size: 12px !important;
   line-height: 16px !important;
   letter-spacing: normal !important;
+  overflow: visible !important;
+  max-width: none !important;
+  background: transparent !important;
 }
 
 html .ag-live-metrics-pill:not(#__ag_s) .ag-live-metrics-text:not(#__ag_s),
@@ -26,10 +30,398 @@ html #ag-live-metrics-pill:not(#__ag_s) #ag-live-metrics-text:not(#__ag_s) {
   letter-spacing: normal !important;
 }
 
-#ag-live-metrics-tooltip {
-  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
-  letter-spacing: normal !important;
+/* 增强双胶囊启用后隐藏旧单行文本与旧合并浮窗 */
+#ag-live-metrics-pill.ag-pt-enhanced > #ag-live-metrics-text,
+.ag-live-metrics-pill.ag-pt-enhanced > .ag-live-metrics-text {
+  display: none !important;
 }
+
+#ag-live-metrics-tooltip {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* ============================================================================
+ * agy-powertools 风格独立双胶囊 & 独立浮窗卡片
+ * ============================================================================ */
+.ag-pt-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ag-pt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(243, 240, 228, 0.80);
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-chip {
+  color: rgba(36, 34, 31, 0.82);
+}
+
+.ag-pt-chip:hover,
+.ag-pt-chip.ag-pt-chip-active {
+  background: rgba(243, 240, 228, 0.08);
+  color: #F3F0E4;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-chip:hover,
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-chip.ag-pt-chip-active {
+  background: rgba(36, 34, 31, 0.07);
+  color: #1F1E1D;
+}
+
+.ag-pt-ico-ring,
+.ag-pt-ico-gauge {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ag-pt-ico-gauge {
+  color: #6BB88A;
+}
+
+.ag-pt-ring-track {
+  stroke: rgba(243, 240, 228, 0.16);
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-ring-track {
+  stroke: rgba(36, 34, 31, 0.16);
+}
+
+.ag-pt-ring-fill {
+  stroke: currentColor;
+}
+
+.ag-pt-tier-ok { color: #6BB88A; }
+.ag-pt-tier-warn { color: #DF9B57; }
+.ag-pt-tier-crit { color: #E06B58; }
+
+.ag-pt-chip-val {
+  letter-spacing: -0.01em;
+}
+
+/* 独立悬停卡片容器 */
+.ag-pt-popover {
+  position: fixed;
+  z-index: 99999;
+  width: 286px;
+  padding: 13px 14px 12px;
+  border-radius: 12px;
+  background: #1E1D1A;
+  border: 1px solid rgba(243, 240, 228, 0.11);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: #F3F0E4;
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transform: translateY(4px) scale(0.985);
+  pointer-events: none;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-popover {
+  background: #FAF9F5;
+  border-color: rgba(36, 34, 31, 0.12);
+  box-shadow: 0 12px 32px rgba(24, 22, 18, 0.14), 0 2px 8px rgba(24, 22, 18, 0.08);
+  color: #1F1E1D;
+}
+
+.ag-pt-popover.ag-pt-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.ag-pt-card-hdr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.ag-pt-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #F3F0E4;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-card-title {
+  color: #1F1E1D;
+}
+
+.ag-pt-card-meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: #9C9686;
+  white-space: nowrap;
+}
+
+/* 多段进度条 */
+.ag-pt-stack-bar {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(243, 240, 228, 0.09);
+  margin-bottom: 10px;
+  gap: 1px;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-stack-bar {
+  background: rgba(36, 34, 31, 0.09);
+}
+
+.ag-pt-stack-thin {
+  height: 5px;
+  margin-bottom: 8px;
+}
+
+.ag-pt-seg-instr { background: #D97757; }
+.ag-pt-seg-conv  { background: #5B9BD5; }
+.ag-pt-seg-cache { background: #6BB88A; }
+.ag-pt-seg-new   { background: #C98C52; }
+.ag-pt-seg-think { background: #D97757; }
+.ag-pt-seg-resp  { background: #5B9BD5; }
+
+/* 行列表 */
+.ag-pt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ag-pt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ag-pt-row-em .ag-pt-lbl,
+.ag-pt-row-em .ag-pt-num {
+  font-weight: 600;
+  color: #F3F0E4;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-row-em .ag-pt-lbl,
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-row-em .ag-pt-num {
+  color: #1F1E1D;
+}
+
+.ag-pt-row-sub .ag-pt-lbl {
+  padding-left: 10px;
+  font-size: 11.5px;
+  color: #9C9686;
+}
+
+.ag-pt-row-sub .ag-pt-num {
+  font-size: 11.5px;
+  color: #CFCAC0;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-row-sub .ag-pt-num {
+  color: #4B4842;
+}
+
+.ag-pt-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #BDB7A8;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-lbl {
+  color: #57534C;
+}
+
+.ag-pt-val-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ag-pt-num {
+  color: #F3F0E4;
+  font-weight: 500;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-num {
+  color: #1F1E1D;
+}
+
+.ag-pt-pct {
+  min-width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  color: #9C9686;
+}
+
+.ag-pt-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.ag-pt-dot-instr { background: #D97757; }
+.ag-pt-dot-conv  { background: #5B9BD5; }
+.ag-pt-dot-free  { background: rgba(243, 240, 228, 0.22); }
+.ag-pt-dot-cache { background: #6BB88A; }
+.ag-pt-dot-new   { background: #C98C52; }
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-dot-free {
+  background: rgba(36, 34, 31, 0.20);
+}
+
+.ag-pt-divider {
+  height: 1px;
+  background: rgba(243, 240, 228, 0.08);
+  margin: 10px 0;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-divider {
+  background: rgba(36, 34, 31, 0.08);
+}
+
+.ag-pt-sub-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: #BDB7A8;
+  margin-bottom: 6px;
+}
+
+.ag-pt-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.ag-pt-badge-good { background: rgba(107, 184, 138, 0.16); color: #86CEA3; }
+.ag-pt-badge-fair { background: rgba(223, 155, 87, 0.16); color: #E8B178; }
+.ag-pt-badge-low  { background: rgba(224, 107, 88, 0.16); color: #E98B7C; }
+
+.ag-pt-badge-txt-good { color: #86CEA3; }
+.ag-pt-badge-txt-fair { color: #E8B178; }
+.ag-pt-badge-txt-low  { color: #E98B7C; }
+
+.ag-pt-c-blue  { color: #7AB2E8; }
+.ag-pt-c-think { color: #E49477; font-weight: 500; }
+.ag-pt-c-resp  { color: #7AB2E8; font-weight: 500; }
+
+/* 迷你趋势曲线框 */
+.ag-pt-spark-box {
+  margin-top: 9px;
+  padding: 8px 9px 7px;
+  border-radius: 8px;
+  background: #171614;
+  border: 1px solid rgba(243, 240, 228, 0.07);
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-spark-box {
+  background: #F1EFE9;
+  border-color: rgba(36, 34, 31, 0.08);
+}
+
+.ag-pt-spark-hdr {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #9C9686;
+  margin-bottom: 4px;
+}
+
+.ag-pt-spark-svg {
+  display: block;
+  color: #F3F0E4;
+}
+
+.ag-pt-spark-leg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  color: #9C9686;
+  margin-top: 4px;
+}
+
+.ag-pt-spark-leg > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ag-pt-spark-e2e {
+  margin-left: auto;
+  color: #BDB7A8;
+}
+
+.ag-pt-split-wrap {
+  margin-top: 10px;
+}
+
+.ag-pt-split-lbls {
+  font-size: 11px;
+  color: #9C9686;
+}
+
+.ag-pt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(243, 240, 228, 0.07);
+  font-size: 11px;
+  color: #9C9686;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-foot {
+  border-top-color: rgba(36, 34, 31, 0.07);
+}
+
+.ag-pt-foot-3 b {
+  color: #CFCAC0;
+  font-weight: 500;
+}
+
+html:not([data-ag-theme-mode="dark"]) body:not(.dark) .ag-pt-foot-3 b {
+  color: #3A3732;
+}
+
+/* ============================================================================
+ * 左侧选中态 & Claude 加深暖暗色主题
+ * ============================================================================ */
 
 /* 去掉左侧会话列表选中项最左侧的 2px 竖线高亮，恢复纯圆角胶囊选中背景 */
 html[data-ag-preset][data-ag-dark-preset] body[data-agy-theme].dark .agy-sidebar-row[data-selected="true"],
