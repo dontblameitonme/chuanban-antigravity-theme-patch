@@ -238,6 +238,16 @@
     return 'ok';
   }
 
+  function fmtQuotaAge(ms) {
+    if (!ms) return '';
+    const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diff < 10) return 'just now';
+    if (diff < 60) return `${diff}s ago`;
+    const m = Math.floor(diff / 60);
+    if (m < 60) return `${m}m ago`;
+    return `${Math.floor(m / 60)}h ago`;
+  }
+
   function renderQuotaSectionHtml() {
     let bodyHtml = '';
     if (quotaState.loading) {
@@ -288,9 +298,10 @@
     }
 
     const btnLabel = quotaState.loading ? '…' : quotaState.errorCode ? 'Retry' : quotaState.groups ? '↻' : 'Query';
+    const ageStr = !quotaState.loading && quotaState.groups && quotaState.fetchedAt ? fmtQuotaAge(quotaState.fetchedAt) : '';
     return (
       `<div class="ag-pt-quota-wrap">` +
-      `<div class="ag-pt-sub-hdr"><span>Account Quota</span><button type="button" class="ag-pt-quota-btn" data-ag-pt-quota-refresh="1"${quotaState.loading ? ' disabled' : ''}>${btnLabel}</button></div>` +
+      `<div class="ag-pt-sub-hdr"><span>Account Quota${ageStr ? `<span class="ag-pt-quota-age">${esc(ageStr)}</span>` : ''}</span><button type="button" class="ag-pt-quota-btn" data-ag-pt-quota-refresh="1"${quotaState.loading ? ' disabled' : ''}>${btnLabel}</button></div>` +
       bodyHtml +
       `</div>`
     );
@@ -299,7 +310,8 @@
   function triggerQuotaQuery(force = false) {
     if (quotaState.loading) return;
     const now = Date.now();
-    if (!force && quotaState.fetchedAt > 0 && now - quotaState.fetchedAt < 60000) return;
+    const minAge = quotaState.errorCode === 'cli_not_found' ? 300000 : 30000;
+    if (!force && quotaState.fetchedAt > 0 && now - quotaState.fetchedAt < minAge) return;
     if (typeof window.__agQueryOfficialQuota !== 'function') {
       quotaState.errorCode = 'binding_unavailable';
       quotaState.error = 'Quota binding unavailable';
@@ -758,7 +770,7 @@
     renderPopoverContent(kind, data);
     popoverEl.classList.add('ag-pt-open');
     requestAnimationFrame(() => positionPopover(chip));
-    if (kind === 'stats' && quotaState.fetchedAt === 0 && !quotaState.loading) {
+    if (kind === 'stats' && !quotaState.loading) {
       triggerQuotaQuery(false);
     }
   }
