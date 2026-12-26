@@ -315,7 +315,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.4.0';
+  const targetVersion = '6.5.0';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -2110,6 +2110,9 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
                   pillText: primaryPill ? (primaryPill.textContent || null) : null,
                   bridgeMode: window.__ag_v620_bridge_state ? (window.__ag_v620_bridge_state.mode || null) : null,
                   hostNativeLocale: (document.documentElement && document.documentElement.lang) || null,
+                  i18nPolishEnabled: window.__ag_i18n_polish_enabled !== false,
+                  catalogOverlayLoaded: Boolean(window.__ag_catalog_overlay_state && window.__ag_catalog_overlay_state.loaded),
+                  customI18nRuleCount: Number(window.__ag_i18n_custom_slot && window.__ag_i18n_custom_slot.customEntryCount) || 0,
                   domI18nSuspendedForNative: Boolean(
                     window.__ag_i18n_dom_scanning_active === false &&
                       document.documentElement &&
@@ -3096,11 +3099,15 @@ function buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarge
     liveDictCount,
     uiLang,
     hostNativeLocale: (st && st.hostNativeLocale) || 'en',
+    i18nPolishEnabled: st && typeof st.i18nPolishEnabled === 'boolean' ? st.i18nPolishEnabled : true,
+    customRuleCount: st && typeof st.customI18nRuleCount === 'number' ? st.customI18nRuleCount : 0,
     engineMode: isEnglishEdition
       ? 'none'
-      : st && st.domI18nSuspendedForNative
-        ? 'official-native-bridged'
-        : 'patch-dom-observer',
+      : st && st.catalogOverlayLoaded && st.i18nPolishEnabled !== false
+        ? 'chrome-i18n-catalog-polish'
+        : st && st.domI18nSuspendedForNative
+          ? 'official-native-bridged'
+          : 'patch-dom-observer',
     status,
     warning,
     remediation

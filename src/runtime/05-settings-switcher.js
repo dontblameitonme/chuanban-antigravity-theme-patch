@@ -151,6 +151,11 @@
             window.__agSetUiLang(map.uiLang);
           } catch (e) {}
         }
+        if (map.i18nPolish !== undefined && typeof window.__agSetI18nPolish === 'function') {
+          try {
+            window.__agSetI18nPolish(String(Boolean(map.i18nPolish)));
+          } catch (e) {}
+        }
       }, 120);
     }
 
@@ -176,6 +181,23 @@
     }
     window.__ag_refresh_self_ui_lang = refreshSelfOwnedUiLang;
 
+    function setRuntimeI18nPolish(nextEnabled, persist = true) {
+      const want = Boolean(nextEnabled);
+      const prev = isI18nPolishEnabled();
+      window.__ag_i18n_polish_enabled = want;
+      hideThemeBtnTooltip(false);
+      if (prev !== want && typeof window.__ag_apply_i18n_dom_state === 'function') {
+        window.__ag_apply_i18n_dom_state();
+      }
+      if (typeof window.__ag_sync_warm_night_btn_fn === 'function') {
+        window.__ag_sync_warm_night_btn_fn();
+      }
+      if (persist) {
+        schedulePresetPersist('i18nPolish', want);
+      }
+    }
+    window.__ag_set_i18n_polish_fn = setRuntimeI18nPolish;
+
     function setRuntimeUiLang(nextUiLang, persist = true) {
       const wantEn = (!HAS_LOCALE_PACK && !hasHostOfficialI18nEngine()) || String(nextUiLang || '').trim().toLowerCase() === 'en';
       const normalized = wantEn ? 'en' : 'target';
@@ -183,26 +205,10 @@
       window.__ag_runtime_ui_lang = normalized;
       window.__ag_host_ui_lang = normalized;
 
-      // Decision 1 (Option A): Bridge directly to Antigravity 2.43.0+ native `chrome.i18n` (`agy.locale`) when available
-      if (persist && hasHostOfficialI18nEngine() && window.nativeStorage && typeof window.nativeStorage.updateItems === 'function') {
-        const targetHostLocale = normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN';
-        try {
-          const mirror = getBridgeNativeStorageMirror();
-          mirror['agy.locale'] = targetHostLocale;
-          window.__ag_bridging_host_locale_until = Date.now() + 800;
-          Promise.resolve(
-            window.nativeStorage.updateItems({
-              'agy.locale': targetHostLocale,
-              'agy.i18n.autoLocaleBannerDismissed': 'true'
-            })
-          ).catch(() => {});
-        } catch (e) {}
-      }
-
       if (document.documentElement) {
         document.documentElement.setAttribute(
           'data-ag-lang',
-          normalized === 'en' ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN'
+          isUiEnglish() ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN'
         );
       }
       hideThemeBtnTooltip(false);
@@ -216,8 +222,9 @@
     }
     window.__ag_set_ui_lang_fn = setRuntimeUiLang;
 
-    // Watch `<html lang>` mutations driven by Antigravity 2.43.0+ native `Settings > Appearance > Language`
-    // so Chuanban's DOM i18n observer auto-suspends on native `zh-CN` and self-owned widgets stay 100% in sync.
+    // Watch `<html lang>` mutations driven by Antigravity 2.43.1+ native `Settings > Appearance > Language`
+    // Top official `Language` dropdown is the single source of truth whenever enabled: selecting `English`
+    // immediately yields 100% pure English UI without any conflict from Chuanban's polish layer.
     if (typeof MutationObserver !== 'undefined' && document.documentElement) {
       let lastObservedDocLang = getHostNativeLocale();
       const docLangObs = new MutationObserver(() => {
@@ -225,20 +232,14 @@
         if (curDocLang === lastObservedDocLang) return;
         lastObservedDocLang = curDocLang;
         const low = curDocLang.toLowerCase();
-        const isSelfBridging = Number(window.__ag_bridging_host_locale_until || 0) > Date.now();
-        if (low === 'zh' || low.startsWith('zh-')) {
-          window.__ag_runtime_ui_lang = 'target';
-          window.__ag_host_ui_lang = 'target';
-          document.documentElement.setAttribute('data-ag-lang', INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN');
-          if (!isSelfBridging) schedulePresetPersist('uiLang', 'target');
-        } else if (low === 'en' || low.startsWith('en-')) {
-          const persistedAgyLocale = readBridgeStorageItem('agy.locale');
-          if (!isSelfBridging && persistedAgyLocale && persistedAgyLocale.toLowerCase().startsWith('en')) {
-            window.__ag_runtime_ui_lang = 'en';
-            window.__ag_host_ui_lang = 'en';
-            document.documentElement.setAttribute('data-ag-lang', 'en');
-            schedulePresetPersist('uiLang', 'en');
-          }
+        if (low && low !== 'en' && !low.startsWith('en-')) {
+          setOfficialLanguageSwitchDetected(true);
+        }
+        if (document.documentElement) {
+          document.documentElement.setAttribute(
+            'data-ag-lang',
+            isUiEnglish() ? 'en' : INSTALLED_LOCALE !== 'none' ? INSTALLED_LOCALE : 'zh-CN'
+          );
         }
         if (typeof window.__ag_apply_i18n_dom_state === 'function') {
           window.__ag_apply_i18n_dom_state();
@@ -380,54 +381,310 @@
       return document.documentElement.getAttribute('data-ag-theme-mode') === 'dark';
     }
 
+    function resolvePresetLocalizedLabel(uiStr, presetId, mode) {
+      if (presetId === PRESETS.NATIVE) {
+        return uiStr.advThemeBaseActiveBadge || 'Antigravity Base Theme';
+      }
+      if (mode === 'dark') {
+        if (presetId === DARK_PRESETS.CLAUDE_WARM) return uiStr.themeTooltips.warmDark;
+        if (presetId === DARK_PRESETS.FOREST_NIGHT) return uiStr.themeTooltips.forestNight;
+        if (presetId === DARK_PRESETS.ONYX) return uiStr.themeTooltips.onyx;
+      } else {
+        if (presetId === PRESETS.ABSOLUTELY) return uiStr.themeTooltips.absolutely;
+        if (presetId === PRESETS.MEADOW) return uiStr.themeTooltips.meadow;
+        if (presetId === PRESETS.CLAUDE_PUREWHITE) return uiStr.themeTooltips.pureWhite;
+        if (presetId === PRESETS.VINTAGE_DEEP) return uiStr.themeTooltips.vintageDeep;
+        if (presetId === PRESETS.MORANDI) return uiStr.themeTooltips.morandi;
+      }
+      const entry =
+        typeof findRegisteredChuanbanThemeEntry === 'function'
+          ? findRegisteredChuanbanThemeEntry(presetId, mode)
+          : null;
+      if (entry) {
+        return isUiEnglish()
+          ? entry.x_chuanban?.enLabel || entry.label || entry.id
+          : entry.x_chuanban?.zhLabel || entry.label || entry.id;
+      }
+      return mode === 'dark' ? uiStr.themeTooltips.onyx : uiStr.themeTooltips.morandi;
+    }
+
     function formatFollowSystemDesc(uiStr, currentPreset, currentDarkPreset) {
       if (currentPreset === PRESETS.NATIVE) {
         return uiStr.followSystemNativeDesc;
       }
-      let lightName = uiStr.themeTooltips.morandi;
-      if (currentPreset === PRESETS.ABSOLUTELY) {
-        lightName = uiStr.themeTooltips.absolutely;
-      } else if (currentPreset === PRESETS.MEADOW) {
-        lightName = uiStr.themeTooltips.meadow;
-      } else if (currentPreset === PRESETS.CLAUDE_PUREWHITE) {
-        lightName = uiStr.themeTooltips.pureWhite;
-      } else if (currentPreset === PRESETS.VINTAGE_DEEP) {
-        lightName = uiStr.themeTooltips.vintageDeep;
-      }
-      const darkName =
-        currentDarkPreset === DARK_PRESETS.CLAUDE_WARM
-          ? uiStr.themeTooltips.warmDark
-          : currentDarkPreset === DARK_PRESETS.FOREST_NIGHT
-            ? uiStr.themeTooltips.forestNight
-            : uiStr.themeTooltips.onyx;
+      const lightName = resolvePresetLocalizedLabel(uiStr, currentPreset, 'light');
+      const darkName = resolvePresetLocalizedLabel(uiStr, currentDarkPreset, 'dark');
       return `${uiStr.followSystemLightPrefix}${lightName}${uiStr.followSystemPairSep}${uiStr.followSystemDarkPrefix}${darkName}`;
+    }
+
+    function isUserCustomThemeId(presetId) {
+      if (!presetId || presetId === PRESETS.NATIVE) return false;
+      const slot = window.__ag_user_themes_slot;
+      const list = slot && Array.isArray(slot.themes) ? slot.themes : [];
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id === presetId) return true;
+      }
+      return false;
+    }
+
+    if (!window.__ag_last_builtin_light) {
+      try {
+        const svL = Storage.prototype.getItem.call(localStorage, 'theme-last-builtin-light');
+        if (svL && svL !== PRESETS.NATIVE && !isUserCustomThemeId(svL)) {
+          const normL = resolveNormalizedLightPreset(svL);
+          if (normL && normL !== PRESETS.NATIVE && !isUserCustomThemeId(normL)) {
+            window.__ag_last_builtin_light = normL;
+          }
+        }
+      } catch (e) {}
+    }
+    if (!window.__ag_last_builtin_dark) {
+      try {
+        const svD = Storage.prototype.getItem.call(localStorage, 'theme-last-builtin-dark');
+        if (svD && !isUserCustomThemeId(svD)) {
+          const normD = resolveNormalizedDarkPreset(svD);
+          if (normD && !isUserCustomThemeId(normD)) {
+            window.__ag_last_builtin_dark = normD;
+          }
+        }
+      } catch (e) {}
+    }
+
+    function populateUserThemeSingleSelect(userSel, uiStr, activeEffPreset, isNativePreset, userThemesList) {
+      if (!userSel) return;
+      const userLights = userThemesList.filter((t) => t && t.mode !== 'dark');
+      const userDarks = userThemesList.filter((t) => t && t.mode === 'dark');
+      const ordered = [...userLights, ...userDarks];
+      const useEn = isUiEnglish();
+      const offLabel = uiStr.extThemesOffOpt || 'Off (Use main theme above)';
+      const renderedOptions = ordered.map((ut) => {
+        const isDarkUt = ut.mode === 'dark';
+        const displayName = useEn
+          ? ut.x_chuanban?.enLabel || ut.label || ut.id
+          : ut.x_chuanban?.zhLabel || ut.label || ut.id;
+        return {
+          value: ut.id,
+          text: `${isDarkUt ? '🌙' : '☀'} ${displayName}`
+        };
+      });
+      const optSig = [
+        useEn ? 'en' : 'zh',
+        offLabel,
+        renderedOptions.map((item) => `${item.value}=${item.text}`).join('|')
+      ].join('||');
+
+      if (
+        userSel.getAttribute('data-ag-opt-sig') !== optSig ||
+        userSel.children.length !== renderedOptions.length + 1
+      ) {
+        userSel.setAttribute('data-ag-opt-sig', optSig);
+        userSel.textContent = '';
+
+        const offOpt = document.createElement('option');
+        offOpt.value = '__builtin__';
+        offOpt.textContent = offLabel;
+        userSel.appendChild(offOpt);
+
+        for (let i = 0; i < renderedOptions.length; i++) {
+          const item = renderedOptions[i];
+          const o = document.createElement('option');
+          o.value = item.value;
+          o.textContent = item.text;
+          userSel.appendChild(o);
+        }
+      }
+
+      userSel.disabled = renderedOptions.length === 0;
+      const wantVal =
+        !isNativePreset && renderedOptions.some((item) => item.value === activeEffPreset)
+          ? activeEffPreset
+          : '__builtin__';
+      if (userSel.value !== wantVal) {
+        userSel.value = wantVal;
+      }
+    }
+
+    window.__ag_handle_user_theme_select_change = (ev, userSel, group) => {
+      if (!userSel) return;
+      const nextVal = String(userSel.value || '').trim();
+      if (!nextVal) return;
+      if (nextVal === '__builtin__') {
+        const curL = document.documentElement.getAttribute('data-ag-preset') || PRESETS.MORANDI;
+        const curD = document.documentElement.getAttribute('data-ag-dark-preset') || DEFAULT_DARK_PRESET;
+        const fbLightRaw = window.__ag_last_builtin_light;
+        const fbLight =
+          fbLightRaw && fbLightRaw !== PRESETS.NATIVE && !isUserCustomThemeId(fbLightRaw)
+            ? fbLightRaw
+            : PRESETS.MORANDI;
+        const fbDarkRaw = window.__ag_last_builtin_dark;
+        const fbDark =
+          fbDarkRaw && !isUserCustomThemeId(fbDarkRaw) ? fbDarkRaw : DARK_PRESETS.ONYX;
+        if (isUserCustomThemeId(curL)) {
+          setRuntimeLightPreset(fbLight, true);
+        }
+        if (isUserCustomThemeId(curD)) {
+          setRuntimeDarkPreset(fbDark, true);
+        }
+        requestAnimationFrame(() => {
+          if (typeof window.__ag_sync_warm_night_btn_fn === 'function') {
+            window.__ag_sync_warm_night_btn_fn();
+          }
+        });
+        return;
+      }
+      const slot = window.__ag_user_themes_slot;
+      const list = slot && Array.isArray(slot.themes) ? slot.themes : [];
+      const hit = list.find((t) => t && t.id === nextVal);
+      if (!hit) return;
+      const liveGroup =
+        group && group.isConnected
+          ? group
+          : userSel.closest?.('.agy-card')?.querySelector('[data-slot="toggle-group"][data-ag-theme-toggle-group="1"]');
+      window.__ag_handle_custom_theme_btn_click?.(
+        ev,
+        liveGroup,
+        hit.id,
+        hit.mode === 'dark' ? 'dark' : 'light',
+        false
+      );
+    };
+
+    function mountUserThemesSlotRowIfNeeded(pluginBox, themeRow, group) {
+      if (!pluginBox) return;
+      const slotInfo = window.__ag_user_themes_slot || {};
+      const utList = Array.isArray(slotInfo.themes) ? slotInfo.themes : [];
+      const utErrs = Array.isArray(slotInfo.parseErrors) ? slotInfo.parseErrors : [];
+      if (utList.length === 0 && utErrs.length === 0) {
+        pluginBox.querySelectorAll('[data-ag-ext-themes-row="1"]').forEach((el) => el.remove());
+        return;
+      }
+      if (pluginBox.querySelector('[data-ag-ext-themes-row="1"]')) return;
+
+      const uiStr = getSelfUiStrings();
+      const curPresetAttr = document.documentElement.getAttribute('data-ag-preset') || PRESETS.MORANDI;
+      const curDarkAttr = document.documentElement.getAttribute('data-ag-dark-preset') || DEFAULT_DARK_PRESET;
+      const isNativeInit = curPresetAttr === PRESETS.NATIVE;
+      const isDarkInit = isCurrentThemeModeDark();
+      const effInit = isDarkInit ? curDarkAttr : curPresetAttr;
+      const isCustomActiveInit = !isNativeInit && utList.some((t) => t && t.id === effInit);
+
+      const extRow = document.createElement('div');
+      extRow.setAttribute('data-ag-ext-themes-row', '1');
+      extRow.className =
+        (themeRow && themeRow.className) || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
+
+      const eLeft = document.createElement('div');
+      eLeft.className = 'flex-1 flex flex-col gap-0.5';
+      const eHead = document.createElement('div');
+      eHead.className = 'flex items-center gap-1.5 flex-wrap';
+      const eLabel = document.createElement('span');
+      eLabel.setAttribute('data-ag-ext-themes-label', '1');
+      eLabel.textContent = uiStr.extThemesLabel || '自定义主题';
+      eHead.appendChild(eLabel);
+
+      const eBadge = document.createElement('span');
+      eBadge.setAttribute('data-ag-ext-themes-badge', '1');
+      if (utErrs.length > 0 && uiStr.extThemesParseErrBadge) {
+        eBadge.className = 'ag-tier-badge ag-tier-badge--warn';
+        eBadge.textContent = uiStr.extThemesParseErrBadge;
+        eBadge.setAttribute('data-ag-badge-tip', utErrs.map((e) => `${e.file}: ${e.message}`).join(' | '));
+      } else if (isCustomActiveInit && uiStr.extThemesActiveBadge) {
+        eBadge.className = 'ag-tier-badge ag-tier-badge--active';
+        eBadge.textContent = uiStr.extThemesActiveBadge;
+      } else if (utList.length > 0 && uiStr.extThemesCountBadge) {
+        eBadge.className = 'ag-tier-badge ag-tier-badge--muted';
+        eBadge.textContent = uiStr.extThemesCountBadge.replace('{n}', () => String(utList.length));
+      } else {
+        eBadge.className = 'ag-tier-badge ag-tier-badge--muted';
+        eBadge.setAttribute('hidden', '');
+      }
+      eBadge.addEventListener('mouseenter', () => {
+        const tip = eBadge.getAttribute('data-ag-badge-tip');
+        if (tip) scheduleThemeBtnTooltip(eBadge, tip, false);
+      });
+      eBadge.addEventListener('mouseleave', hideThemeBtnTooltip);
+      eHead.appendChild(eBadge);
+
+      const eDesc = document.createElement('span');
+      eDesc.setAttribute('data-ag-ext-themes-desc', '1');
+      eDesc.textContent = uiStr.extThemesDesc || '';
+      eLeft.appendChild(eHead);
+      eLeft.appendChild(eDesc);
+
+      const eRight = document.createElement('div');
+      eRight.className = 'shrink-0 ag-ext-themes-controls';
+
+      const userSel = document.createElement('select');
+      userSel.setAttribute('data-ag-user-theme-select', '1');
+      userSel.className = 'ag-ext-theme-select';
+      userSel.setAttribute('aria-label', uiStr.extThemesLabel || 'Custom Theme');
+      userSel.addEventListener('change', (ev) => {
+        window.__ag_handle_user_theme_select_change?.(ev, userSel, group);
+      });
+      populateUserThemeSingleSelect(userSel, uiStr, effInit, isNativeInit, utList);
+
+      const openDirBtn = document.createElement('button');
+      openDirBtn.type = 'button';
+      openDirBtn.setAttribute('data-ag-ext-themes-open-btn', '1');
+      openDirBtn.className = 'ag-patch-update-btn';
+      openDirBtn.textContent = uiStr.extThemesOpenDirBtn || '主题目录 ↗';
+      openDirBtn.addEventListener('mouseenter', () => {
+        const tip = getSelfUiStrings().extThemesOpenDirTip;
+        if (tip) scheduleThemeBtnTooltip(openDirBtn, tip, false);
+      });
+      openDirBtn.addEventListener('mouseleave', hideThemeBtnTooltip);
+      openDirBtn.addEventListener('focus', () => {
+        const tip = getSelfUiStrings().extThemesOpenDirTip;
+        if (tip) scheduleThemeBtnTooltip(openDirBtn, tip, false);
+      });
+      openDirBtn.addEventListener('blur', hideThemeBtnTooltip);
+      openDirBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        hideThemeBtnTooltip(false);
+        const nowTs = Date.now();
+        if (openDirBtn.__ag_last_click && nowTs - openDirBtn.__ag_last_click < 260) return;
+        openDirBtn.__ag_last_click = nowTs;
+        if (!boot.safeMode && typeof window.__agOpenUserThemesDir === 'function') {
+          try {
+            window.__agOpenUserThemesDir('open');
+            openDirBtn.__ag_flash_open = true;
+            openDirBtn.textContent = getSelfUiStrings().extThemesOpenedDirBtn || '已打开 ✓';
+            setTimeout(() => {
+              openDirBtn.__ag_flash_open = false;
+              openDirBtn.textContent = getSelfUiStrings().extThemesOpenDirBtn || '主题目录 ↗';
+            }, 1400);
+          } catch (e) {}
+        }
+      });
+
+      eRight.appendChild(userSel);
+      eRight.appendChild(openDirBtn);
+      extRow.appendChild(eLeft);
+      extRow.appendChild(eRight);
+
+      const extAnchor = pluginBox.firstElementChild;
+      if (extAnchor && extAnchor.parentElement === pluginBox) {
+        pluginBox.insertBefore(extRow, extAnchor);
+      } else {
+        pluginBox.appendChild(extRow);
+      }
     }
 
     function syncAppearanceWarmNightToggle() {
       const currentPreset = document.documentElement.getAttribute('data-ag-preset') || PRESETS.MORANDI;
       const currentDarkPreset = document.documentElement.getAttribute('data-ag-dark-preset') || DEFAULT_DARK_PRESET;
       const isNativePreset = currentPreset === PRESETS.NATIVE;
-      const isWarmNight = currentDarkPreset === DARK_PRESETS.CLAUDE_WARM;
-      const isForestNight = currentDarkPreset === DARK_PRESETS.FOREST_NIGHT;
       const isDarkNow = isCurrentThemeModeDark();
 
-      // 单一真值源：7 选 1 互斥穷举，从根源上消除双高亮或全灭
+      // 单一真值源：顶排 7 格仅在精确命中对应经典槽位时点亮；激活扩展主题或 user/themes 子主题时顶排 7 格自动全灭零误导
       let activeSlot = PRESETS.MORANDI;
       if (isNativePreset) {
         activeSlot = PRESETS.NATIVE;
       } else if (isDarkNow) {
-        activeSlot = isWarmNight
-          ? DARK_PRESETS.CLAUDE_WARM
-          : isForestNight
-            ? DARK_PRESETS.FOREST_NIGHT
-            : DARK_PRESETS.ONYX;
+        activeSlot = currentDarkPreset;
       } else {
-        activeSlot =
-          currentPreset === PRESETS.ABSOLUTELY
-            ? PRESETS.ABSOLUTELY
-            : currentPreset === PRESETS.MEADOW
-              ? PRESETS.MEADOW
-              : PRESETS.MORANDI;
+        activeSlot = currentPreset;
       }
 
       const uiStr = getSelfUiStrings();
@@ -547,46 +804,187 @@
 
       const activeLangSlot = isUiEnglish() ? 'en' : 'target';
       const wantRowLabel = uiStr.rowLabel;
-      const officialI18nActiveOnPage = isHostNativeNonEnLocale() || Boolean(document.getElementById('appearance-language'));
+      const officialLangSwitchVisible = Boolean(document.getElementById('appearance-language')) || isOfficialLanguageSwitchActive();
       const langRows = document.querySelectorAll('[data-ag-lang-row="1"]');
-      for (let i = 0; i < langRows.length; i++) {
-        const row = langRows[i];
-        const lbl = row.querySelector('[data-ag-lang-row-label="1"]');
-        if (lbl && lbl.textContent !== wantRowLabel) {
-          lbl.textContent = wantRowLabel;
+      if (officialLangSwitchVisible) {
+        for (let i = 0; i < langRows.length; i++) {
+          langRows[i].remove();
         }
-        let bridgeNote = row.querySelector('[data-ag-lang-bridge-note="1"]');
-        if (officialI18nActiveOnPage && uiStr.langOfficialBridgeNote) {
-          if (!bridgeNote) {
-            const leftCol = lbl ? lbl.closest('.flex-col') || row.firstElementChild : row.firstElementChild;
-            if (leftCol) {
-              bridgeNote = document.createElement('span');
-              bridgeNote.setAttribute('data-ag-lang-bridge-note', '1');
-              leftCol.appendChild(bridgeNote);
+      } else {
+        for (let i = 0; i < langRows.length; i++) {
+          const row = langRows[i];
+          const lbl = row.querySelector('[data-ag-lang-row-label="1"]');
+          if (lbl && lbl.textContent !== wantRowLabel) {
+            lbl.textContent = wantRowLabel;
+          }
+          const bridgeNote = row.querySelector('[data-ag-lang-bridge-note="1"]');
+          if (bridgeNote) bridgeNote.remove();
+          const lGroup = row.querySelector('[data-ag-lang-toggle-group="1"]');
+          if (lGroup) {
+            if (lGroup.getAttribute('data-ag-active-lang') !== activeLangSlot) {
+              lGroup.setAttribute('data-ag-active-lang', activeLangSlot);
+            }
+            const enBtn = lGroup.querySelector('button[data-ag-lang-btn="en"]');
+            const tgtBtn = lGroup.querySelector('button[data-ag-lang-btn="target"]');
+            if (enBtn) {
+              const enOn = activeLangSlot === 'en';
+              const wantEnAria = uiStr.enTooltip;
+              if (enBtn.getAttribute('aria-label') !== wantEnAria) enBtn.setAttribute('aria-label', wantEnAria);
+              if (enBtn.getAttribute('aria-pressed') !== String(enOn)) enBtn.setAttribute('aria-pressed', String(enOn));
+            }
+            if (tgtBtn) {
+              const tgtOn = activeLangSlot === 'target';
+              if (tgtBtn.getAttribute('aria-pressed') !== String(tgtOn)) tgtBtn.setAttribute('aria-pressed', String(tgtOn));
             }
           }
-          if (bridgeNote && bridgeNote.textContent !== uiStr.langOfficialBridgeNote) {
-            bridgeNote.textContent = uiStr.langOfficialBridgeNote;
-          }
-        } else if (bridgeNote) {
-          bridgeNote.remove();
         }
-        const lGroup = row.querySelector('[data-ag-lang-toggle-group="1"]');
-        if (lGroup) {
-          if (lGroup.getAttribute('data-ag-active-lang') !== activeLangSlot) {
-            lGroup.setAttribute('data-ag-active-lang', activeLangSlot);
+      }
+
+      const polishOn = isI18nPolishEnabled();
+      const zhSimpActive = isEffectiveSimplifiedChinese();
+      const slotInfo = window.__ag_i18n_custom_slot || {};
+      const customRuleCount = Number(slotInfo.customEntryCount) || 0;
+      const parseErrors = Array.isArray(slotInfo.parseErrors) ? slotInfo.parseErrors : [];
+      const skippedCount = Number(window.__ag_catalog_overlay_state?.skippedInvalidCount) || 0;
+      const wantPolishDesc =
+        (uiStr.i18nPolishDesc || '') + (!zhSimpActive && uiStr.i18nPolishInactiveSuffix ? uiStr.i18nPolishInactiveSuffix : '');
+      const polishRows = document.querySelectorAll('[data-ag-i18n-polish-row="1"]');
+      for (let i = 0; i < polishRows.length; i++) {
+        const row = polishRows[i];
+        const lbl = row.querySelector('[data-ag-i18n-polish-label="1"]');
+        if (lbl && uiStr.i18nPolishLabel && lbl.textContent !== uiStr.i18nPolishLabel) {
+          lbl.textContent = uiStr.i18nPolishLabel;
+        }
+        const badge = row.querySelector('[data-ag-i18n-custom-badge="1"]');
+        if (badge) {
+          if (parseErrors.length > 0 && uiStr.i18nPolishParseErrBadge) {
+            const wantErr = uiStr.i18nPolishParseErrBadge;
+            if (badge.textContent !== wantErr) badge.textContent = wantErr;
+            badge.className = 'ag-tier-badge ag-tier-badge--warn';
+            badge.setAttribute(
+              'data-ag-badge-tip',
+              parseErrors.map((e) => `${e.file}: ${e.message}`).join(' | ')
+            );
+            if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+          } else if (customRuleCount > 0 && uiStr.i18nPolishCustomBadge) {
+            const wantBadge =
+              uiStr.i18nPolishCustomBadge.replace('{n}', String(customRuleCount)) +
+              (skippedCount > 0 && uiStr.i18nPolishSkippedSuffix
+                ? uiStr.i18nPolishSkippedSuffix.replace('{n}', String(skippedCount))
+                : '');
+            if (badge.textContent !== wantBadge) badge.textContent = wantBadge;
+            badge.className = 'ag-tier-badge ag-tier-badge--active';
+            badge.removeAttribute('data-ag-badge-tip');
+            if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+          } else {
+            badge.removeAttribute('data-ag-badge-tip');
+            if (!badge.hasAttribute('hidden')) badge.setAttribute('hidden', '');
           }
-          const enBtn = lGroup.querySelector('button[data-ag-lang-btn="en"]');
-          const tgtBtn = lGroup.querySelector('button[data-ag-lang-btn="target"]');
-          if (enBtn) {
-            const enOn = activeLangSlot === 'en';
-            const wantEnAria = uiStr.enTooltip;
-            if (enBtn.getAttribute('aria-label') !== wantEnAria) enBtn.setAttribute('aria-label', wantEnAria);
-            if (enBtn.getAttribute('aria-pressed') !== String(enOn)) enBtn.setAttribute('aria-pressed', String(enOn));
+        }
+        const desc = row.querySelector('[data-ag-i18n-polish-desc="1"]');
+        if (desc && desc.textContent !== wantPolishDesc) {
+          desc.textContent = wantPolishDesc;
+        }
+        const editBtn = row.querySelector('[data-ag-i18n-edit-btn="1"]');
+        if (editBtn && !editBtn.__ag_flash_open && uiStr.i18nEditDictBtn && editBtn.textContent !== uiStr.i18nEditDictBtn) {
+          editBtn.textContent = uiStr.i18nEditDictBtn;
+        }
+        const sw = row.querySelector('[data-ag-i18n-polish-switch="1"]');
+        if (sw) {
+          if (sw.getAttribute('aria-checked') !== String(polishOn)) {
+            sw.setAttribute('aria-checked', String(polishOn));
           }
-          if (tgtBtn) {
-            const tgtOn = activeLangSlot === 'target';
-            if (tgtBtn.getAttribute('aria-pressed') !== String(tgtOn)) tgtBtn.setAttribute('aria-pressed', String(tgtOn));
+          if (uiStr.i18nPolishLabel && sw.getAttribute('aria-label') !== uiStr.i18nPolishLabel) {
+            sw.setAttribute('aria-label', uiStr.i18nPolishLabel);
+          }
+        }
+      }
+
+      if (currentPreset !== PRESETS.NATIVE && !isUserCustomThemeId(currentPreset)) {
+        if (window.__ag_last_builtin_light !== currentPreset) {
+          window.__ag_last_builtin_light = currentPreset;
+          try {
+            Storage.prototype.setItem.call(localStorage, 'theme-last-builtin-light', currentPreset);
+          } catch (e) {}
+        }
+      }
+      if (!isUserCustomThemeId(currentDarkPreset)) {
+        if (window.__ag_last_builtin_dark !== currentDarkPreset) {
+          window.__ag_last_builtin_dark = currentDarkPreset;
+          try {
+            Storage.prototype.setItem.call(localStorage, 'theme-last-builtin-dark', currentDarkPreset);
+          } catch (e) {}
+        }
+      }
+
+      const userThemesInfo = window.__ag_user_themes_slot || {};
+      const userThemesList = Array.isArray(userThemesInfo.themes) ? userThemesInfo.themes : [];
+      const userThemesParseErrors = Array.isArray(userThemesInfo.parseErrors) ? userThemesInfo.parseErrors : [];
+      const hasUserThemes = userThemesList.length > 0 || userThemesParseErrors.length > 0;
+      if (!hasUserThemes) {
+        document.querySelectorAll('[data-ag-ext-themes-row="1"]').forEach((el) => el.remove());
+      } else {
+        for (let i = 0; i < groups.length; i++) {
+          const g = groups[i];
+          const tRow = g.closest ? g.closest('.agy-card > div') : null;
+          const crd = tRow ? tRow.parentElement : null;
+          const pBox = crd ? crd.querySelector('[data-ag-plugin-settings-box="1"]') : null;
+          if (pBox && !pBox.querySelector('[data-ag-ext-themes-row="1"]')) {
+            mountUserThemesSlotRowIfNeeded(pBox, tRow, g);
+          }
+        }
+        const activeEffPreset = isDarkNow ? currentDarkPreset : currentPreset;
+        const isUserCustomActiveNow =
+          !isNativePreset && userThemesList.some((t) => t && t.id === activeEffPreset);
+        const extThemeRows = document.querySelectorAll('[data-ag-ext-themes-row="1"]');
+        for (let i = 0; i < extThemeRows.length; i++) {
+          const row = extThemeRows[i];
+          const lbl = row.querySelector('[data-ag-ext-themes-label="1"]');
+          if (lbl && uiStr.extThemesLabel && lbl.textContent !== uiStr.extThemesLabel) {
+            lbl.textContent = uiStr.extThemesLabel;
+          }
+          const desc = row.querySelector('[data-ag-ext-themes-desc="1"]');
+          if (desc && uiStr.extThemesDesc && desc.textContent !== uiStr.extThemesDesc) {
+            desc.textContent = uiStr.extThemesDesc;
+          }
+          const badge = row.querySelector('[data-ag-ext-themes-badge="1"]');
+          if (badge) {
+            if (userThemesParseErrors.length > 0 && uiStr.extThemesParseErrBadge) {
+              if (badge.textContent !== uiStr.extThemesParseErrBadge) {
+                badge.textContent = uiStr.extThemesParseErrBadge;
+              }
+              badge.className = 'ag-tier-badge ag-tier-badge--warn';
+              badge.setAttribute(
+                'data-ag-badge-tip',
+                userThemesParseErrors.map((e) => `${e.file}: ${e.message}`).join(' | ')
+              );
+              if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+            } else if (isUserCustomActiveNow && uiStr.extThemesActiveBadge) {
+              if (badge.textContent !== uiStr.extThemesActiveBadge) {
+                badge.textContent = uiStr.extThemesActiveBadge;
+              }
+              badge.className = 'ag-tier-badge ag-tier-badge--active';
+              badge.removeAttribute('data-ag-badge-tip');
+              if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+            } else if (userThemesList.length > 0 && uiStr.extThemesCountBadge) {
+              const wantCnt = uiStr.extThemesCountBadge.replace('{n}', () => String(userThemesList.length));
+              if (badge.textContent !== wantCnt) badge.textContent = wantCnt;
+              badge.className = 'ag-tier-badge ag-tier-badge--muted';
+              badge.removeAttribute('data-ag-badge-tip');
+              if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+            } else {
+              badge.removeAttribute('data-ag-badge-tip');
+              if (!badge.hasAttribute('hidden')) badge.setAttribute('hidden', '');
+            }
+          }
+          const userSel = row.querySelector('[data-ag-user-theme-select="1"]');
+          if (userSel && uiStr.extThemesLabel && userSel.getAttribute('aria-label') !== uiStr.extThemesLabel) {
+            userSel.setAttribute('aria-label', uiStr.extThemesLabel);
+          }
+          populateUserThemeSingleSelect(userSel, uiStr, activeEffPreset, isNativePreset, userThemesList);
+          const openBtn = row.querySelector('[data-ag-ext-themes-open-btn="1"]');
+          if (openBtn && !openBtn.__ag_flash_open && uiStr.extThemesOpenDirBtn && openBtn.textContent !== uiStr.extThemesOpenDirBtn) {
+            openBtn.textContent = uiStr.extThemesOpenDirBtn;
           }
         }
       }
@@ -844,42 +1242,70 @@
       });
     };
 
-    window.__ag_handle_custom_theme_btn_click = (ev, group, kind) => {
+    window.__ag_handle_custom_theme_btn_click = (ev, group, kind, explicitPolarity, keepFollowSystem = false) => {
       if (ev) {
         ev.preventDefault();
         ev.stopPropagation();
       }
       hideThemeBtnTooltip();
-      if (!group) return;
-      const sysBtn = group.querySelector('button[data-ag-native-theme-slot="system"]');
+      const targetGroup =
+        group && group.isConnected
+          ? group
+          : document.querySelector('[data-slot="toggle-group"][data-ag-theme-toggle-group="1"]');
+      const sysBtn = targetGroup ? targetGroup.querySelector('button[data-ag-native-theme-slot="system"]') : null;
       const isFollowSystem = isThemeBtnPressed(sysBtn);
       const isDarkNow = isCurrentThemeModeDark();
 
-      if (kind === PRESETS.MORANDI || kind === PRESETS.MEADOW) {
+      if (kind === PRESETS.NATIVE) {
+        window.__ag_auto_yield_to_base_theme?.();
+        return;
+      }
+
+      const isLightTarget =
+        explicitPolarity === 'light' ||
+        kind === PRESETS.ABSOLUTELY ||
+        kind === PRESETS.MORANDI ||
+        kind === PRESETS.MEADOW ||
+        kind === PRESETS.CLAUDE_PUREWHITE ||
+        kind === PRESETS.VINTAGE_DEEP ||
+        Boolean(typeof findRegisteredChuanbanThemeEntry === 'function' && findRegisteredChuanbanThemeEntry(kind, 'light'));
+      const isDarkTarget =
+        !isLightTarget &&
+        (explicitPolarity === 'dark' ||
+          kind === DARK_PRESETS.ONYX ||
+          kind === DARK_PRESETS.CLAUDE_WARM ||
+          kind === DARK_PRESETS.FOREST_NIGHT ||
+          Boolean(typeof findRegisteredChuanbanThemeEntry === 'function' && findRegisteredChuanbanThemeEntry(kind, 'dark')));
+
+      if (isLightTarget) {
         setRuntimeLightPreset(kind, true);
-        const liveLightBtn = group.querySelector('button[data-ag-native-theme-slot="light"]');
-        const sunPressed = isThemeBtnPressed(liveLightBtn);
-        if (liveLightBtn && !sunPressed && !(isFollowSystem && !isDarkNow)) {
-          window.__ag_internal_sun_click = true;
-          try {
-            liveLightBtn.click();
-          } finally {
-            window.__ag_internal_sun_click = false;
+        if (!(keepFollowSystem && isFollowSystem)) {
+          const liveLightBtn = targetGroup ? targetGroup.querySelector('button[data-ag-native-theme-slot="light"]') : null;
+          const sunPressed = isThemeBtnPressed(liveLightBtn);
+          if (liveLightBtn && !sunPressed && !(isFollowSystem && !isDarkNow)) {
+            window.__ag_internal_sun_click = true;
+            try {
+              liveLightBtn.click();
+            } finally {
+              window.__ag_internal_sun_click = false;
+            }
           }
         }
-      } else if (kind === DARK_PRESETS.CLAUDE_WARM || kind === DARK_PRESETS.FOREST_NIGHT) {
+      } else if (isDarkTarget) {
         if (document.documentElement.getAttribute('data-ag-preset') === PRESETS.NATIVE) {
           setRuntimeLightPreset(window.__ag_last_non_native_light || PRESETS.MORANDI, true);
         }
         setRuntimeDarkPreset(kind, true);
-        const liveDarkBtn = group.querySelector('button[data-ag-native-theme-slot="dark"]');
-        const moonPressed = isThemeBtnPressed(liveDarkBtn);
-        if (liveDarkBtn && !moonPressed && !(isFollowSystem && isDarkNow)) {
-          window.__ag_internal_moon_click = true;
-          try {
-            liveDarkBtn.click();
-          } finally {
-            window.__ag_internal_moon_click = false;
+        if (!(keepFollowSystem && isFollowSystem)) {
+          const liveDarkBtn = targetGroup ? targetGroup.querySelector('button[data-ag-native-theme-slot="dark"]') : null;
+          const moonPressed = isThemeBtnPressed(liveDarkBtn);
+          if (liveDarkBtn && !moonPressed && !(isFollowSystem && isDarkNow)) {
+            window.__ag_internal_moon_click = true;
+            try {
+              liveDarkBtn.click();
+            } finally {
+              window.__ag_internal_moon_click = false;
+            }
           }
         }
       }
@@ -1233,6 +1659,9 @@
       const themeRow = group.closest ? group.closest('.agy-card > div') : null;
       const card = themeRow ? themeRow.parentElement : null;
       const pluginBox = ensurePluginSettingsBox(card, themeRow);
+      if (pluginBox) {
+        mountUserThemesSlotRowIfNeeded(pluginBox, themeRow, group);
+      }
       if (pluginBox && !pluginBox.querySelector('[data-ag-sys-follow-row="1"]')) {
         const uiStr = getSelfUiStrings();
         const curPresetAttr = document.documentElement.getAttribute('data-ag-preset') || PRESETS.MORANDI;
@@ -1286,7 +1715,7 @@
         sysFollowRow.appendChild(leftCol);
         sysFollowRow.appendChild(rightCol);
         const sysFollowAnchor = pluginBox.querySelector(
-          '[data-ag-lang-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
+          '[data-ag-lang-row="1"], [data-ag-i18n-polish-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"], [data-ag-quota-smart-row="1"]'
         );
         if (sysFollowAnchor && sysFollowAnchor.parentElement === pluginBox) {
           pluginBox.insertBefore(sysFollowRow, sysFollowAnchor);
@@ -1295,9 +1724,16 @@
         }
       }
 
-      // 外观卡片独立「界面语言 / Language」二元切换行（挂载在插件自定义分组容器内，零侵入 React 子节点顺序；预留 installedLocale 映射）
+      // 仅当宿主尚未开启顶部官方 `#appearance-language` 多语言菜单时，才兜底渲染单行「界面语言 [ EN | 中文 ]」
+      // 一旦检测到官方顶部语言菜单，立即移除此行，确保全页面永远只有一个常设语言总开关（零双开关误解）
+      const hostHasTopLangDropdown =
+        Boolean(document.getElementById('appearance-language')) || isOfficialLanguageSwitchActive();
       if (HAS_LOCALE_PACK) {
-        if (pluginBox && !pluginBox.querySelector('[data-ag-lang-row="1"]')) {
+        if (hostHasTopLangDropdown) {
+          if (pluginBox) {
+            pluginBox.querySelectorAll('[data-ag-lang-row="1"]').forEach((el) => el.remove());
+          }
+        } else if (pluginBox && !pluginBox.querySelector('[data-ag-lang-row="1"]')) {
           const localeInfo = LOCALE_META[INSTALLED_LOCALE] || LOCALE_META['zh-CN'];
           const langRow = document.createElement('div');
           langRow.setAttribute('data-ag-lang-row', '1');
@@ -1356,12 +1792,137 @@
           langRow.appendChild(leftCol);
           langRow.appendChild(rightCol);
           const langAnchor = pluginBox.querySelector(
-            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
+            '[data-ag-i18n-polish-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
           );
           if (langAnchor && langAnchor.parentElement === pluginBox) {
             pluginBox.insertBefore(langRow, langAnchor);
           } else {
             pluginBox.appendChild(langRow);
+          }
+        }
+
+        // 「自定义汉化优化」独立增强行（默认开启）+ 一键打开 Vibe Coding 自定义词库槽按钮
+        if (pluginBox && !pluginBox.querySelector('[data-ag-i18n-polish-row="1"]')) {
+          if (typeof window.__ag_ensure_official_catalogs_loaded === 'function') {
+            window.__ag_ensure_official_catalogs_loaded();
+          }
+          const uiStr = getSelfUiStrings();
+          const polishInit = isI18nPolishEnabled();
+          const zhSimpNow = isEffectiveSimplifiedChinese();
+          const slotInit = window.__ag_i18n_custom_slot || {};
+          const customCount = Number(slotInit.customEntryCount) || 0;
+          const initParseErrors = Array.isArray(slotInit.parseErrors) ? slotInit.parseErrors : [];
+
+          const polishRow = document.createElement('div');
+          polishRow.setAttribute('data-ag-i18n-polish-row', '1');
+          polishRow.className =
+            themeRow.className || 'py-2 px-3 w-full bg-transparent flex justify-between gap-4 items-center';
+
+          const pLeft = document.createElement('div');
+          pLeft.className = 'flex-1 flex flex-col gap-0.5';
+          const pHead = document.createElement('div');
+          pHead.className = 'flex items-center flex-wrap gap-1.5';
+          const pLabel = document.createElement('span');
+          pLabel.setAttribute('data-ag-i18n-polish-label', '1');
+          pLabel.textContent = uiStr.i18nPolishLabel || '自定义汉化优化';
+          pHead.appendChild(pLabel);
+
+          const pBadge = document.createElement('span');
+          pBadge.setAttribute('data-ag-i18n-custom-badge', '1');
+          if (initParseErrors.length > 0 && uiStr.i18nPolishParseErrBadge) {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--warn';
+            pBadge.textContent = uiStr.i18nPolishParseErrBadge;
+            pBadge.setAttribute(
+              'data-ag-badge-tip',
+              initParseErrors.map((e) => `${e.file}: ${e.message}`).join(' | ')
+            );
+          } else if (customCount > 0 && uiStr.i18nPolishCustomBadge) {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--active';
+            pBadge.textContent = uiStr.i18nPolishCustomBadge.replace('{n}', String(customCount));
+          } else {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--active';
+            pBadge.setAttribute('hidden', '');
+          }
+          pBadge.addEventListener('mouseenter', () => {
+            const errTip = pBadge.getAttribute('data-ag-badge-tip');
+            if (errTip) scheduleThemeBtnTooltip(pBadge, errTip, false);
+          });
+          pBadge.addEventListener('mouseleave', hideThemeBtnTooltip);
+          pHead.appendChild(pBadge);
+
+          const pDesc = document.createElement('span');
+          pDesc.setAttribute('data-ag-i18n-polish-desc', '1');
+          pDesc.textContent =
+            (uiStr.i18nPolishDesc || '') + (!zhSimpNow && uiStr.i18nPolishInactiveSuffix ? uiStr.i18nPolishInactiveSuffix : '');
+          pLeft.appendChild(pHead);
+          pLeft.appendChild(pDesc);
+
+          const pRight = document.createElement('div');
+          pRight.className = 'shrink-0 ag-i18n-polish-actions';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.setAttribute('data-ag-i18n-edit-btn', '1');
+          editBtn.className = 'ag-patch-update-btn';
+          editBtn.textContent = uiStr.i18nEditDictBtn || '编辑词库 ↗';
+          editBtn.addEventListener('mouseenter', () => {
+            const tip = getSelfUiStrings().i18nEditDictTip;
+            if (tip) scheduleThemeBtnTooltip(editBtn, tip, false);
+          });
+          editBtn.addEventListener('mouseleave', hideThemeBtnTooltip);
+          editBtn.addEventListener('focus', () => {
+            const tip = getSelfUiStrings().i18nEditDictTip;
+            if (tip) scheduleThemeBtnTooltip(editBtn, tip, false);
+          });
+          editBtn.addEventListener('blur', hideThemeBtnTooltip);
+          editBtn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            hideThemeBtnTooltip(false);
+            const nowTs = Date.now();
+            if (editBtn.__ag_last_click && nowTs - editBtn.__ag_last_click < 260) return;
+            editBtn.__ag_last_click = nowTs;
+            if (!boot.safeMode && typeof window.__agOpenCustomI18n === 'function') {
+              try {
+                window.__agOpenCustomI18n('override');
+                editBtn.__ag_flash_open = true;
+                editBtn.textContent = getSelfUiStrings().i18nEditDictOpenedBtn || '已打开 ✓';
+                setTimeout(() => {
+                  editBtn.__ag_flash_open = false;
+                  editBtn.textContent = getSelfUiStrings().i18nEditDictBtn || '编辑词库 ↗';
+                }, 1400);
+              } catch (e) {}
+            }
+          });
+
+          const pSwitch = document.createElement('button');
+          pSwitch.type = 'button';
+          pSwitch.setAttribute('role', 'switch');
+          pSwitch.setAttribute('data-ag-i18n-polish-switch', '1');
+          pSwitch.setAttribute('aria-checked', String(polishInit));
+          pSwitch.setAttribute('aria-label', uiStr.i18nPolishLabel || '自定义汉化优化');
+          const pThumb = document.createElement('span');
+          pThumb.className = 'ag-i18n-polish-thumb';
+          pThumb.setAttribute('aria-hidden', 'true');
+          pSwitch.appendChild(pThumb);
+          pSwitch.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            window.__ag_set_i18n_polish_fn?.(!isI18nPolishEnabled(), true);
+          });
+
+          pRight.appendChild(editBtn);
+          pRight.appendChild(pSwitch);
+          polishRow.appendChild(pLeft);
+          polishRow.appendChild(pRight);
+
+          const polishAnchor = pluginBox.querySelector(
+            '[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-quota-style-row="1"], [data-ag-quota-reset5h-row="1"], [data-ag-quota-fade-row="1"]'
+          );
+          if (polishAnchor && polishAnchor.parentElement === pluginBox) {
+            pluginBox.insertBefore(polishRow, polishAnchor);
+          } else {
+            pluginBox.appendChild(polishRow);
           }
         }
       }
@@ -1608,8 +2169,10 @@
       }
       // Absorb any direct plugin rows on card (e.g. if 08b mounted before 05-settings-switcher)
       const straySelectors = [
+        ':scope > [data-ag-ext-themes-row="1"]',
         ':scope > [data-ag-sys-follow-row="1"]',
         ':scope > [data-ag-lang-row="1"]',
+        ':scope > [data-ag-i18n-polish-row="1"]',
         ':scope > [data-ag-patch-update-row="1"]',
         ':scope > [data-ag-patch-update-drawer="1"]',
         ':scope > [data-ag-plugin-update-row="1"]',
@@ -2835,7 +3398,7 @@
         } catch (e) {}
       }
       const APPEARANCE_SKIP_SELECTOR =
-        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
+        '[data-markdown-root], [data-testid="user-message-content"], .agy-user-bubble, .prose, .markdown, pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .code-line, .xterm, .pdf-sdk-root, .pdf-viewer, .pdfViewer, .pdf-viewport, .page-container, .textLayer, .annotationLayer, .canvasWrapper, [data-page-number], canvas, #ag-live-metrics-pill, .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-ext-themes-row="1"], [data-ag-lang-row="1"], [data-ag-sys-follow-row="1"], [data-ag-token-icon-row="1"], [data-ag-metrics-official-btn-row="1"], [data-ag-quota-enable-row="1"], [data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-plugin-update-row="1"], [data-ag-update-nav-dot="1"], [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"], [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid^="sidebar-agent-row-"]';
       const scheduleAppearanceGroupScan = () => {
         if (document.hidden || typeof requestAnimationFrame !== 'function') {
           if (!window.__ag_appearance_scan_timer) {

@@ -98,27 +98,1062 @@
       }
     : null;
 
-  function dictLookupCore(s) {
-    const exact = DICT[s];
-    if (typeof exact === 'string') return exact;
-    if (SWARM_FRAME_ONLY_DICT) {
-      const swarmHit = SWARM_FRAME_ONLY_DICT[s];
-      if (typeof swarmHit === 'string') return swarmHit;
+  // ============================================================================
+  // 4.1 Native `chrome.i18n` Catalog Memory Overlay & 4-Layer Vibe-Coding Engine (`v6.5`)
+  // ============================================================================
+  const RAW_PACK_LAYER =
+    I18N_CUSTOM_SLOT && I18N_CUSTOM_SLOT.packLayer && typeof I18N_CUSTOM_SLOT.packLayer === 'object'
+      ? I18N_CUSTOM_SLOT.packLayer
+      : { terms: {}, byZh: {}, byEn: {} };
+  const RAW_OVERRIDE_LAYER =
+    I18N_CUSTOM_SLOT && I18N_CUSTOM_SLOT.overrideLayer && typeof I18N_CUSTOM_SLOT.overrideLayer === 'object'
+      ? I18N_CUSTOM_SLOT.overrideLayer
+      : {
+          terms: (I18N_CUSTOM_SLOT && I18N_CUSTOM_SLOT.terms) || {},
+          byZh: (I18N_CUSTOM_SLOT && I18N_CUSTOM_SLOT.byZh) || {},
+          byEn: (I18N_CUSTOM_SLOT && I18N_CUSTOM_SLOT.byEn) || {}
+        };
+
+  function escapeRegexLiteral(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function normalizeLooseZhKey(raw) {
+    const s = String(raw || '')
+      .trim()
+      .replace(/\u2026/g, '...')
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/\uFF08/g, '(')
+      .replace(/\uFF09/g, ')')
+      .replace(/\uFF1A/g, ':')
+      .replace(/\uFF0C/g, ',')
+      .replace(/\uFF1F/g, '?')
+      .replace(/\uFF01/g, '!')
+      .replace(/[ \t]+/g, ' ');
+    return s;
+  }
+
+  function stripTrailingPeriodKey(loose) {
+    if (!loose || loose.length < 3) return '';
+    if (loose.endsWith('...')) return '';
+    return loose.replace(/[。.]+$/, '');
+  }
+
+  const RE_PURE_ASCII_WORD = /^[A-Za-z][A-Za-z0-9_-]*$/;
+  const RE_STARTS_CJK = /^[\u4e00-\u9fff]/;
+  const RE_ENDS_CJK = /[\u4e00-\u9fff]$/;
+  const RE_STARTS_ASCII_ALNUM = /^[A-Za-z0-9]/;
+  const RE_ENDS_ASCII_ALNUM = /[A-Za-z0-9]$/;
+  const RE_ICU_HEADER = /\{\s*[A-Za-z0-9_]+\s*,\s*(?:plural|select|selectordinal)\s*,/;
+  const RE_PROTECTED_STD = /\$[A-Za-z0-9_]+\$|\$\d+|\$\$|\{[A-Za-z0-9_]+\}/g;
+  const RE_PROTECTED_ICU =
+    /\$[A-Za-z0-9_]+\$|\$\d+|\$\$|\{\s*[A-Za-z0-9_]+\s*,\s*(?:plural|select|selectordinal)\s*,|(?:=[0-9]+|[A-Za-z0-9_-]+)\s*\{|[{}#]/g;
+
+  function compileSinglePassTerms(rawTermsObj) {
+    const entries = Object.entries(rawTermsObj || {}).filter(
+      ([k, v]) => typeof k === 'string' && k.length > 0 && typeof v === 'string' && k !== v
+    );
+    if (entries.length === 0) return null;
+    entries.sort((a, b) => b[0].length - a[0].length);
+
+    const exactMap = new Map();
+    const asciiToCjkLeft = [];
+    const asciiToCjkRight = [];
+    const cjkToAsciiLeft = [];
+    const cjkToAsciiRight = [];
+
+    const patterns = entries.map(([fromStr, toStr]) => {
+      exactMap.set(fromStr, toStr);
+      const esc = escapeRegexLiteral(fromStr);
+      if (RE_STARTS_ASCII_ALNUM.test(fromStr) && RE_STARTS_CJK.test(toStr) && toStr.length > 0) {
+        asciiToCjkLeft.push(escapeRegexLiteral(toStr));
+      }
+      if (RE_ENDS_ASCII_ALNUM.test(fromStr) && RE_ENDS_CJK.test(toStr) && toStr.length > 0) {
+        asciiToCjkRight.push(escapeRegexLiteral(toStr));
+      }
+      if (RE_STARTS_CJK.test(fromStr) && RE_STARTS_ASCII_ALNUM.test(toStr) && toStr.length > 0) {
+        cjkToAsciiLeft.push(escapeRegexLiteral(toStr));
+      }
+      if (RE_ENDS_CJK.test(fromStr) && RE_ENDS_ASCII_ALNUM.test(toStr) && toStr.length > 0) {
+        cjkToAsciiRight.push(escapeRegexLiteral(toStr));
+      }
+      if (RE_PURE_ASCII_WORD.test(fromStr)) {
+        return `(?<![A-Za-z0-9_])${esc}(?![A-Za-z0-9_])`;
+      }
+      return esc;
+    });
+
+    const singlePassRe = new RegExp(patterns.join('|'), 'g');
+    const collapseLeftRe =
+      asciiToCjkLeft.length > 0 ? new RegExp(`([\\u4e00-\\u9fff])[ \\t]+(${asciiToCjkLeft.join('|')})`, 'g') : null;
+    const collapseRightRe =
+      asciiToCjkRight.length > 0 ? new RegExp(`(${asciiToCjkRight.join('|')})[ \\t]+([\\u4e00-\\u9fff])`, 'g') : null;
+    const padLeftRe =
+      cjkToAsciiLeft.length > 0 ? new RegExp(`([\\u4e00-\\u9fff])(${cjkToAsciiLeft.join('|')})`, 'g') : null;
+    const padRightRe =
+      cjkToAsciiRight.length > 0 ? new RegExp(`(${cjkToAsciiRight.join('|')})([\\u4e00-\\u9fff])`, 'g') : null;
+
+    return {
+      sourceKeys: new Set(entries.map(([k]) => k)),
+      applySegment(seg) {
+        if (!seg) return seg;
+        singlePassRe.lastIndex = 0;
+        let hit = false;
+        let out = seg.replace(singlePassRe, (m) => {
+          if (exactMap.has(m)) {
+            hit = true;
+            return exactMap.get(m);
+          }
+          return m;
+        });
+        if (!hit) return seg;
+        if (collapseLeftRe) out = out.replace(collapseLeftRe, '$1$2');
+        if (collapseRightRe) out = out.replace(collapseRightRe, '$1$2');
+        if (padLeftRe) out = out.replace(padLeftRe, '$1 $2');
+        if (padRightRe) out = out.replace(padRightRe, '$1 $2');
+        return out;
+      }
+    };
+  }
+
+  function applyCompiledTermsSafe(rawMsg, compiledTerms, extraArtifactEnSource = '') {
+    const str = String(rawMsg || '');
+    const wantArtifactRule = Boolean(extraArtifactEnSource && /artifact/i.test(extraArtifactEnSource) && str.indexOf('产物') !== -1);
+    if (!str || (!compiledTerms && !wantArtifactRule)) return str;
+    const tokenRe = RE_ICU_HEADER.test(str) ? RE_PROTECTED_ICU : RE_PROTECTED_STD;
+    tokenRe.lastIndex = 0;
+    const transformSeg = (seg) => {
+      let s = seg;
+      if (wantArtifactRule && s.indexOf('产物') !== -1) {
+        s = s
+          .replace(/产物/g, 'Artifact')
+          .replace(/([\u4e00-\u9fff])(Artifact)\b/g, '$1 $2')
+          .replace(/\b(Artifact)([\u4e00-\u9fff])/g, '$1 $2');
+      }
+      if (compiledTerms) {
+        s = compiledTerms.applySegment(s);
+      }
+      return s;
+    };
+    let lastIdx = 0;
+    let result = '';
+    let m;
+    while ((m = tokenRe.exec(str)) !== null) {
+      if (m.index > lastIdx) {
+        result += transformSeg(str.slice(lastIdx, m.index));
+      }
+      result += m[0];
+      lastIdx = m.index + m[0].length;
     }
-    const sNorm = s.indexOf('\u2019') !== -1 || s.indexOf('\u2018') !== -1 ? s.replace(RE_CURLY_APOS, "'") : s;
-    if (sNorm !== s) {
-      const exactNorm = DICT[sNorm];
-      if (typeof exactNorm === 'string') return exactNorm;
-      if (SWARM_FRAME_ONLY_DICT) {
-        const swarmNorm = SWARM_FRAME_ONLY_DICT[sNorm];
-        if (typeof swarmNorm === 'string') return swarmNorm;
+    if (lastIdx < str.length) {
+      result += transformSeg(str.slice(lastIdx));
+    }
+    return result;
+  }
+
+  function compileCustomI18nLayer(rawLayer) {
+    const byEnExact = Object.create(null);
+    const byEnCi = new Map();
+    for (const [k, v] of Object.entries((rawLayer && rawLayer.byEn) || {})) {
+      if (!k || typeof v !== 'string') continue;
+      byEnExact[k] = v;
+      const norm = k.replace(RE_CURLY_APOS, "'");
+      if (norm !== k && !(norm in byEnExact)) byEnExact[norm] = v;
+      if (norm.length >= 2) {
+        const lk = norm.toLowerCase();
+        if (!byEnCi.has(lk)) byEnCi.set(lk, v);
       }
     }
-    const aposAlias = DICT_APOS.get(sNorm);
-    if (typeof aposAlias === 'string') return aposAlias;
+
+    const byZhExact = Object.create(null);
+    const byZhLoose = new Map();
+    const byZhNoPeriod = new Map();
+    let hasByZh = false;
+    for (const [k, v] of Object.entries((rawLayer && rawLayer.byZh) || {})) {
+      if (!k || typeof v !== 'string') continue;
+      hasByZh = true;
+      byZhExact[k] = v;
+      const loose = normalizeLooseZhKey(k);
+      if (loose && !byZhLoose.has(loose)) byZhLoose.set(loose, v);
+      const noPer = stripTrailingPeriodKey(loose);
+      if (noPer && !byZhNoPeriod.has(noPer)) byZhNoPeriod.set(noPer, v);
+    }
+
+    const compiledTerms = compileSinglePassTerms((rawLayer && rawLayer.terms) || {});
+    const hasByEn = Object.keys(byEnExact).length > 0;
+
+    return {
+      hasAny: Boolean(hasByEn || hasByZh || compiledTerms),
+      hasByEn,
+      hasByZh,
+      compiledTerms,
+      lookupEn(enMsg) {
+        if (!hasByEn || !enMsg) return null;
+        if (Object.prototype.hasOwnProperty.call(byEnExact, enMsg)) return byEnExact[enMsg];
+        const norm = enMsg.indexOf('\u2019') !== -1 || enMsg.indexOf('\u2018') !== -1 ? enMsg.replace(RE_CURLY_APOS, "'") : enMsg;
+        if (Object.prototype.hasOwnProperty.call(byEnExact, norm)) return byEnExact[norm];
+        if (norm.length >= 3) {
+          const lk = norm.toLowerCase();
+          if (byEnCi.has(lk)) return byEnCi.get(lk);
+        }
+        return null;
+      },
+      lookupZh(zhCandidate) {
+        if (!hasByZh || !zhCandidate) return null;
+        if (Object.prototype.hasOwnProperty.call(byZhExact, zhCandidate)) return byZhExact[zhCandidate];
+        const loose = normalizeLooseZhKey(zhCandidate);
+        if (loose && byZhLoose.has(loose)) return byZhLoose.get(loose);
+        const noPer = stripTrailingPeriodKey(loose);
+        if (noPer && byZhNoPeriod.has(noPer)) return byZhNoPeriod.get(noPer);
+        return null;
+      },
+      applyTerms(str) {
+        if (!compiledTerms) return str;
+        return applyCompiledTermsSafe(str, compiledTerms, '');
+      }
+    };
+  }
+
+  const PACK_LAYER = compileCustomI18nLayer(RAW_PACK_LAYER);
+  const OVERRIDE_LAYER = compileCustomI18nLayer(RAW_OVERRIDE_LAYER);
+  const USER_DEFINED_TERM_SOURCES = new Set([
+    ...(PACK_LAYER.compiledTerms ? PACK_LAYER.compiledTerms.sourceKeys : []),
+    ...(OVERRIDE_LAYER.compiledTerms ? OVERRIDE_LAYER.compiledTerms.sourceKeys : [])
+  ]);
+
+  // If user explicitly defined a custom term rule for an official source word replaced by Chuanban
+  // (e.g. `{"智能体": "AI 助手"}`), Chuanban's default term rule & static DICT yield on that word so user `terms` match it directly!
+  const CHUANBAN_CORE_TERM_PAIRS = [
+    ['子智能体', '子 Agent'],
+    ['智能体', 'Agent'],
+    ['工作树', 'Worktree'],
+    ['旁路提问', '支线提问'],
+    ['旁路问题', '支线提问'],
+    ['交付工件', 'Artifact'],
+    ['沙箱', '沙盒'],
+    ['您的', '你的'],
+    ['您', '你']
+  ];
+  const ACTIVE_CHUANBAN_CORE_TERM_OBJ = Object.create(null);
+  const YIELDED_CHUANBAN_OFFICIAL_TERMS = [];
+  for (const [fromStr, toStr] of CHUANBAN_CORE_TERM_PAIRS) {
+    const yieldsToUserTerm = [...USER_DEFINED_TERM_SOURCES].some(
+      (uk) => uk && (uk === fromStr || fromStr.indexOf(uk) !== -1 || uk.indexOf(fromStr) !== -1)
+    );
+    if (!yieldsToUserTerm) {
+      ACTIVE_CHUANBAN_CORE_TERM_OBJ[fromStr] = toStr;
+    } else {
+      YIELDED_CHUANBAN_OFFICIAL_TERMS.push(fromStr);
+    }
+  }
+  const COMPILED_CHUANBAN_CORE_TERMS = compileSinglePassTerms(ACTIVE_CHUANBAN_CORE_TERM_OBJ);
+  const ALLOW_CORE_ARTIFACT_RULE = !USER_DEFINED_TERM_SOURCES.has('产物');
+  if (!ALLOW_CORE_ARTIFACT_RULE) {
+    YIELDED_CHUANBAN_OFFICIAL_TERMS.push('产物');
+  }
+
+  function extractRequiredPlaceholders(msg) {
+    const req = [];
+    const s = String(msg || '');
+    const re = /\$[A-Za-z0-9_]+\$|\$\d+/g;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      req.push(m[0].toLowerCase());
+    }
+    return req;
+  }
+
+  function hasBalancedBraces(s) {
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 123) depth++;
+      else if (c === 125) {
+        depth--;
+        if (depth < 0) return false;
+      }
+    }
+    return depth === 0;
+  }
+
+  function isSafeCatalogOverride(candidate, refOfficialMsg, refEnMsg) {
+    if (typeof candidate !== 'string' || !candidate) return false;
+    const req = extractRequiredPlaceholders(refOfficialMsg || refEnMsg || '');
+    if (req.length > 0) {
+      const lowCand = candidate.toLowerCase();
+      for (let i = 0; i < req.length; i++) {
+        if (lowCand.indexOf(req[i]) === -1) return false;
+      }
+    }
+    if (RE_ICU_HEADER.test(refOfficialMsg || refEnMsg || '') && !hasBalancedBraces(candidate)) {
+      return false;
+    }
+    return true;
+  }
+
+  let i18nRenderEpoch = (Number(window.__ag_i18n_render_epoch) || 0) + 1;
+  window.__ag_i18n_render_epoch = i18nRenderEpoch;
+  function bumpI18nRenderEpoch() {
+    i18nRenderEpoch += 1;
+    window.__ag_i18n_render_epoch = i18nRenderEpoch;
+  }
+  function getActiveI18nRenderVer() {
+    return `${PATCH_VERSION}:${isI18nPolishEnabled() ? '1' : '0'}:${i18nRenderEpoch}`;
+  }
+
+  // Cross-reload persistent canonical DOM & attribute WeakMap anchors + bounded Live GetMessage Emission LRU
+  // (`P0-2` + Opus `R2-1/R2-2/R2-3`: zero homonym collision, full `$PLACEHOLDER$` & attribute revert, zero un-emitted body mutation)
+  const canonicalDomMap =
+    window.__ag_i18n_canonical_dom_map instanceof WeakMap
+      ? window.__ag_i18n_canonical_dom_map
+      : (window.__ag_i18n_canonical_dom_map = new WeakMap());
+  const attrAnchorMap =
+    window.__ag_i18n_attr_anchor_map instanceof WeakMap
+      ? window.__ag_i18n_attr_anchor_map
+      : (window.__ag_i18n_attr_anchor_map = new WeakMap());
+  // Separate static (zero-eviction, zero JSON.stringify) vs dynamic `$PLACEHOLDER$` bounded LRU
+  const emittedStaticGetMessageMap =
+    window.__ag_i18n_emitted_static_map instanceof Map
+      ? window.__ag_i18n_emitted_static_map
+      : (window.__ag_i18n_emitted_static_map = new Map());
+  const emittedGetMessageLru =
+    window.__ag_i18n_emitted_lru instanceof Map
+      ? window.__ag_i18n_emitted_lru
+      : (window.__ag_i18n_emitted_lru = new Map());
+  const MAX_EMITTED_STATIC_KEYS = 10000;
+  const MAX_EMITTED_LRU_KEYS = 4000;
+  const MAX_CALL_CANDIDATES_PER_KEY = 8;
+
+  let officialEnById = null;
+  let officialZhById = null;
+  let polishedZhById = null;
+  let prevPolishedZhById =
+    window.__ag_prev_polished_zh_by_id instanceof Map ? window.__ag_prev_polished_zh_by_id : null;
+  let skippedInvalidCount = 0;
+  const staticOfficialEnToZh = Object.create(null);
+  const staticOfficialEnToZhCi = new Map();
+  const staticOfficialZhToPolished = Object.create(null);
+  const staticEnToPolished = Object.create(null);
+
+  function recordEmittedGetMessage(emittedStr, msgKey, substitutions, options) {
+    if (!msgKey || typeof emittedStr !== 'string' || emittedStr.length > 512) return;
+    const trimmed = emittedStr.trim();
+    if (!trimmed || RE_ICU_HEADER.test(trimmed)) return;
+
+    const hasSubs =
+      substitutions !== undefined && (!Array.isArray(substitutions) || substitutions.length > 0);
+    const clonedOpts = options && options.escapeLt ? { escapeLt: true } : undefined;
+
+    if (!hasSubs) {
+      const callSig = clonedOpts ? `${msgKey}\u00001` : msgKey;
+      let bucket = emittedStaticGetMessageMap.get(trimmed);
+      if (!bucket) {
+        if (emittedStaticGetMessageMap.size >= MAX_EMITTED_STATIC_KEYS) {
+          const oldestStaticKey = emittedStaticGetMessageMap.keys().next().value;
+          if (oldestStaticKey !== undefined) emittedStaticGetMessageMap.delete(oldestStaticKey);
+        }
+        bucket = new Map();
+        emittedStaticGetMessageMap.set(trimmed, bucket);
+      }
+      if (!bucket.has(callSig) && bucket.size < MAX_CALL_CANDIDATES_PER_KEY) {
+        bucket.set(callSig, { id: msgKey, subs: undefined, opts: clonedOpts });
+      }
+      return;
+    }
+
+    const rawSubsArr = Array.isArray(substitutions) ? substitutions : [substitutions];
+    if (rawSubsArr.length > 8) return;
+    const clonedSubs = new Array(rawSubsArr.length);
+    for (let i = 0; i < rawSubsArr.length; i++) {
+      const itemStr = rawSubsArr[i] == null ? '' : String(rawSubsArr[i]);
+      if (itemStr.length > 256) return;
+      clonedSubs[i] = rawSubsArr[i];
+    }
+    let subsSig = '';
+    try {
+      subsSig = JSON.stringify(clonedSubs);
+    } catch (e) {
+      return;
+    }
+    const callSig = `${msgKey}\u0000${clonedOpts ? '1' : '0'}\u0000${subsSig}`;
+
+    let bucket = emittedGetMessageLru.get(trimmed);
+    if (bucket) {
+      emittedGetMessageLru.delete(trimmed);
+      emittedGetMessageLru.set(trimmed, bucket);
+    } else {
+      if (emittedGetMessageLru.size >= MAX_EMITTED_LRU_KEYS) {
+        const oldestKey = emittedGetMessageLru.keys().next().value;
+        if (oldestKey !== undefined) emittedGetMessageLru.delete(oldestKey);
+      }
+      bucket = new Map();
+      emittedGetMessageLru.set(trimmed, bucket);
+    }
+
+    if (bucket.has(callSig)) {
+      bucket.delete(callSig);
+    } else if (bucket.size >= MAX_CALL_CANDIDATES_PER_KEY) {
+      const oldestSig = bucket.keys().next().value;
+      if (oldestSig !== undefined) bucket.delete(oldestSig);
+    }
+    bucket.set(callSig, { id: msgKey, subs: clonedSubs, opts: clonedOpts });
+  }
+
+  function formatCatalogCallForMode(callRec, targetMode) {
+    if (!callRec || !callRec.id) return null;
+    const id = callRec.id;
+    let entry = null;
+    if (targetMode === 'en') {
+      entry = officialEnById ? officialEnById.get(id) : null;
+    } else if (targetMode === 'official-zh') {
+      entry = officialZhById ? officialZhById.get(id) : null;
+    } else {
+      entry = polishedZhById ? polishedZhById.get(id) : null;
+    }
+    if (!entry || typeof entry.message !== 'string') return null;
+    return formatChromeI18nEntry(entry, callRec.subs, callRec.opts);
+  }
+
+  function couldCandidateHaveEmittedTrimmed(cand, trimmed) {
+    if (!cand || !cand.id) return false;
+    const checkMap = (m) => {
+      if (!m) return false;
+      const e = m.get(cand.id);
+      if (!e || typeof e.message !== 'string') return false;
+      return formatChromeI18nEntry(e, cand.subs, cand.opts).trim() === trimmed;
+    };
+    return (
+      checkMap(polishedZhById) ||
+      checkMap(prevPolishedZhById) ||
+      checkMap(officialZhById) ||
+      checkMap(officialEnById)
+    );
+  }
+
+  function resolveCallResolutionFromLru(trimmed, targetMode) {
+    const staticBucket = emittedStaticGetMessageMap.get(trimmed);
+    const dynBucket = emittedGetMessageLru.get(trimmed);
+    const staticSize = staticBucket ? staticBucket.size : 0;
+    const dynSize = dynBucket ? dynBucket.size : 0;
+    const totalSize = staticSize + dynSize;
+    if (totalSize === 0) return null;
+    if (totalSize === 1) {
+      const only = (staticSize === 1 ? staticBucket : dynBucket).values().next().value;
+      const desired = formatCatalogCallForMode(only, targetMode);
+      if (typeof desired !== 'string') return null;
+      return {
+        lockAnchor: { kind: 'call', id: only.id, subs: only.subs, opts: only.opts, lastTrimmed: desired.trim() },
+        desiredTrimmed: desired.trim()
+      };
+    }
+    const allCands = [
+      ...(staticBucket ? staticBucket.values() : []),
+      ...(dynBucket ? dynBucket.values() : [])
+    ];
+    const plausible = allCands.filter((cand) => couldCandidateHaveEmittedTrimmed(cand, trimmed));
+    const activePool = plausible.length > 0 ? plausible : allCands;
+    if (activePool.length === 1) {
+      const only = activePool[0];
+      const desired = formatCatalogCallForMode(only, targetMode);
+      if (typeof desired !== 'string') return null;
+      return {
+        lockAnchor: { kind: 'call', id: only.id, subs: only.subs, opts: only.opts, lastTrimmed: desired.trim() },
+        desiredTrimmed: desired.trim()
+      };
+    }
+    // Multiple active candidates emitted the exact same homonym string before an anchor could be locked (`T4b`):
+    // Only mutate if ALL active candidates agree on the exact same `targetMode` output; otherwise skip safely!
+    let agreed = null;
+    for (let i = 0; i < activePool.length; i++) {
+      const out = formatCatalogCallForMode(activePool[i], targetMode);
+      if (typeof out !== 'string') return null;
+      const outTrim = out.trim();
+      if (agreed === null) agreed = outTrim;
+      else if (agreed !== outTrim) return null;
+    }
+    return agreed !== null ? { lockAnchor: null, desiredTrimmed: agreed } : null;
+  }
+
+  function formatChromeI18nEntry(entry, substitutions, options) {
+    if (!entry || typeof entry.message !== 'string') return '';
+    const msg = entry.message;
+    const subs = substitutions === undefined ? [] : Array.isArray(substitutions) ? substitutions : [substitutions];
+    const escapeLt = Boolean(options && options.escapeLt);
+    const fmtVal = (v) => {
+      const str = v == null ? '' : String(v);
+      return escapeLt ? str.replace(/</g, '&lt;') : str;
+    };
+    const phDefs = entry.placeholders;
+    const phMap = Object.create(null);
+    if (phDefs && typeof phDefs === 'object') {
+      for (const [phKey, phObj] of Object.entries(phDefs)) {
+        const rawContent = phObj && typeof phObj.content === 'string' ? phObj.content : '';
+        phMap[phKey.toLowerCase()] = rawContent.replace(/\$(\$|(\d+))/g, (_, full, num) => {
+          if (full === '$') return '$';
+          const idx = Number(num) - 1;
+          return idx >= 0 && idx < subs.length ? fmtVal(subs[idx]) : '';
+        });
+      }
+    }
+    const phNames = Object.keys(phMap)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    if (phNames.length === 0) {
+      return msg.replace(/\$(\$|(\d+))/g, (_, full, num) => {
+        if (full === '$') return '$';
+        const idx = Number(num) - 1;
+        return idx >= 0 && idx < subs.length ? fmtVal(subs[idx]) : '';
+      });
+    }
+    const re = new RegExp(`\\$(?:\\$|(${phNames.map(escapeRegexLiteral).join('|')})\\$|(\\d+))`, 'gi');
+    return msg.replace(re, (full, named, num) => {
+      if (full === '$$') return '$';
+      if (named) {
+        const low = named.toLowerCase();
+        return Object.prototype.hasOwnProperty.call(phMap, low) ? phMap[low] : full;
+      }
+      if (num) {
+        const idx = Number(num) - 1;
+        return idx >= 0 && idx < subs.length ? fmtVal(subs[idx]) : '';
+      }
+      return full;
+    });
+  }
+
+  function resolveChuanbanCoreForCatalog(enMsg) {
+    if (!enMsg) return null;
+    if (Object.prototype.hasOwnProperty.call(DICT, enMsg) && typeof DICT[enMsg] === 'string') {
+      return DICT[enMsg];
+    }
+    const norm = enMsg.indexOf('\u2019') !== -1 || enMsg.indexOf('\u2018') !== -1 ? enMsg.replace(RE_CURLY_APOS, "'") : enMsg;
+    if (norm !== enMsg && Object.prototype.hasOwnProperty.call(DICT, norm) && typeof DICT[norm] === 'string') {
+      return DICT[norm];
+    }
+    if (DICT_APOS.has(norm)) return DICT_APOS.get(norm);
+    if (norm.length >= 4 && /[A-Za-z]{2}/.test(norm)) {
+      const isAllCaps = norm === norm.toUpperCase() && norm !== norm.toLowerCase();
+      if (!isAllCaps) {
+        const hitCi = DICT_CI.get(norm.toLowerCase());
+        if (typeof hitCi === 'string') {
+          return hitCi;
+        }
+      }
+    }
+    return null;
+  }
+
+  function hasUserOverriddenOfficialTermIn(offZhMsg) {
+    if (YIELDED_CHUANBAN_OFFICIAL_TERMS.length === 0 || !offZhMsg) return false;
+    for (let i = 0; i < YIELDED_CHUANBAN_OFFICIAL_TERMS.length; i++) {
+      if (offZhMsg.indexOf(YIELDED_CHUANBAN_OFFICIAL_TERMS[i]) !== -1) return true;
+    }
+    return false;
+  }
+
+  // Evaluate 4-Layer Onion Pipeline (`Official -> Chuanban Core -> Pack Layer -> Personal Override Layer`)
+  function evaluateFourLayerPolishedText(enMsg, offZhMsg, isStatic, trackSkips = false) {
+    const baseRef = offZhMsg || enMsg || '';
+    // Layer 1: Chuanban Core
+    let chuanbanBase = null;
+    if (isStatic && enMsg) {
+      const coreDictHit = resolveChuanbanCoreForCatalog(enMsg);
+      if (
+        typeof coreDictHit === 'string' &&
+        isSafeCatalogOverride(coreDictHit, offZhMsg, enMsg) &&
+        !(offZhMsg && hasUserOverriddenOfficialTermIn(offZhMsg) && !hasUserOverriddenOfficialTermIn(coreDictHit))
+      ) {
+        chuanbanBase = coreDictHit;
+      }
+    }
+    if (chuanbanBase === null) {
+      chuanbanBase = applyCompiledTermsSafe(
+        offZhMsg || enMsg,
+        COMPILED_CHUANBAN_CORE_TERMS,
+        ALLOW_CORE_ARTIFACT_RULE ? enMsg : ''
+      );
+    }
+
+    // Layer 2: `user/i18n/*.json` Wordpack Layer
+    let afterPack = chuanbanBase;
+    if (PACK_LAYER.hasAny) {
+      const pSentence =
+        (enMsg && PACK_LAYER.lookupEn(enMsg)) ??
+        (offZhMsg && PACK_LAYER.lookupZh(offZhMsg)) ??
+        PACK_LAYER.lookupZh(chuanbanBase);
+      if (pSentence !== null && pSentence !== undefined) {
+        if (isSafeCatalogOverride(pSentence, baseRef, enMsg)) {
+          afterPack = pSentence;
+        } else if (trackSkips) {
+          skippedInvalidCount++;
+        }
+      } else if (PACK_LAYER.compiledTerms) {
+        const pTermed = PACK_LAYER.applyTerms(chuanbanBase);
+        const pPostZh = PACK_LAYER.lookupZh(pTermed);
+        if (pPostZh !== null && pPostZh !== undefined && isSafeCatalogOverride(pPostZh, baseRef, enMsg)) {
+          afterPack = pPostZh;
+        } else if (isSafeCatalogOverride(pTermed, baseRef, enMsg)) {
+          afterPack = pTermed;
+        }
+      }
+    }
+
+    // Layer 3: Personal `user/i18n.override.json` (Highest Sovereignty: beats pack byEn/byZh/terms!)
+    let finalVal = afterPack;
+    if (OVERRIDE_LAYER.hasAny) {
+      // Also preserve true Chuanban static DICT text for `byZh` lookup even when `chuanbanBase` yielded to user `terms`!
+      const rawCoreDictHit = isStatic && enMsg ? resolveChuanbanCoreForCatalog(enMsg) : null;
+      const oSentence =
+        (enMsg && OVERRIDE_LAYER.lookupEn(enMsg)) ??
+        OVERRIDE_LAYER.lookupZh(afterPack) ??
+        OVERRIDE_LAYER.lookupZh(chuanbanBase) ??
+        (rawCoreDictHit && OVERRIDE_LAYER.lookupZh(rawCoreDictHit)) ??
+        (offZhMsg && OVERRIDE_LAYER.lookupZh(offZhMsg));
+      if (oSentence !== null && oSentence !== undefined) {
+        if (isSafeCatalogOverride(oSentence, baseRef, enMsg)) {
+          finalVal = oSentence;
+        } else if (trackSkips) {
+          skippedInvalidCount++;
+        }
+      } else if (OVERRIDE_LAYER.compiledTerms) {
+        const oTermed = OVERRIDE_LAYER.applyTerms(afterPack);
+        const oPostZh = OVERRIDE_LAYER.lookupZh(oTermed);
+        if (oPostZh !== null && oPostZh !== undefined && isSafeCatalogOverride(oPostZh, baseRef, enMsg)) {
+          finalVal = oPostZh;
+        } else if (isSafeCatalogOverride(oTermed, baseRef, enMsg)) {
+          finalVal = oTermed;
+        }
+      }
+    }
+
+    return { chuanbanBase, afterPack, finalVal };
+  }
+
+  function applyUserCustomOnlyToString(zhStr) {
+    if (typeof zhStr !== 'string' || !zhStr) return zhStr;
+    let cur = zhStr;
+    if (PACK_LAYER.hasAny) {
+      const pHit = PACK_LAYER.lookupZh(cur);
+      if (typeof pHit === 'string' && isSafeCatalogOverride(pHit, zhStr, '')) cur = pHit;
+      else if (PACK_LAYER.compiledTerms) cur = PACK_LAYER.applyTerms(cur);
+    }
+    if (OVERRIDE_LAYER.hasAny) {
+      const oHit = OVERRIDE_LAYER.lookupZh(cur) ?? OVERRIDE_LAYER.lookupZh(zhStr);
+      if (typeof oHit === 'string' && isSafeCatalogOverride(oHit, zhStr, '')) cur = oHit;
+      else if (OVERRIDE_LAYER.compiledTerms) cur = OVERRIDE_LAYER.applyTerms(cur);
+    }
+    return cur;
+  }
+  window.__ag_polish_self_ui_str = applyUserCustomOnlyToString;
+
+  function synthesizeCatalogMaps(rawEn, rawZh) {
+    if (!rawEn || !rawZh || typeof rawEn !== 'object' || typeof rawZh !== 'object') return false;
+    const nextEnById = new Map();
+    const nextOffById = new Map();
+    const nextPolById = new Map();
+    skippedInvalidCount = 0;
+    for (const k of Object.keys(staticOfficialZhToPolished)) delete staticOfficialZhToPolished[k];
+    for (const k of Object.keys(staticEnToPolished)) delete staticEnToPolished[k];
+
+    for (const [id, enEntry] of Object.entries(rawEn)) {
+      if (enEntry && typeof enEntry.message === 'string') {
+        nextEnById.set(id, enEntry);
+      }
+    }
+
+    for (const [id, zhEntry] of Object.entries(rawZh)) {
+      if (!zhEntry || typeof zhEntry.message !== 'string') continue;
+      nextOffById.set(id, zhEntry);
+      const offZhMsg = zhEntry.message;
+      const enEntry = rawEn[id];
+      const enMsg = enEntry && typeof enEntry.message === 'string' ? enEntry.message : '';
+      const isStatic = enMsg.indexOf('$') === -1 && offZhMsg.indexOf('$') === -1 && !RE_ICU_HEADER.test(enMsg);
+
+      if (isStatic && enMsg) {
+        if (!Object.prototype.hasOwnProperty.call(staticOfficialEnToZh, enMsg)) {
+          staticOfficialEnToZh[enMsg] = offZhMsg;
+        }
+        const lk = enMsg.toLowerCase();
+        if (!staticOfficialEnToZhCi.has(lk)) staticOfficialEnToZhCi.set(lk, offZhMsg);
+      }
+
+      const { finalVal } = evaluateFourLayerPolishedText(enMsg, offZhMsg, isStatic, true);
+
+      const finalEntry =
+        finalVal === offZhMsg
+          ? zhEntry
+          : zhEntry.placeholders
+            ? { message: finalVal, placeholders: zhEntry.placeholders }
+            : { message: finalVal };
+      nextPolById.set(id, finalEntry);
+
+      if (isStatic && offZhMsg) {
+        if (enMsg && !Object.prototype.hasOwnProperty.call(staticEnToPolished, enMsg)) {
+          staticEnToPolished[enMsg] = finalVal;
+        }
+        if (!Object.prototype.hasOwnProperty.call(staticOfficialZhToPolished, offZhMsg)) {
+          staticOfficialZhToPolished[offZhMsg] = finalVal;
+        }
+      }
+    }
+
+    if (skippedInvalidCount > 0) {
+      const warnSig = `${PATCH_VERSION}:${skippedInvalidCount}`;
+      if (window.__ag_last_i18n_skip_warn !== warnSig) {
+        window.__ag_last_i18n_skip_warn = warnSig;
+        try {
+          console.warn(
+            `[Chuanban i18n] Safely skipped ${skippedInvalidCount} custom override(s) with missing $PLACEHOLDER$ or unbalanced ICU braces.`
+          );
+        } catch (e) {}
+      }
+    }
+
+    if (window.__ag_active_polished_zh_by_id instanceof Map) {
+      prevPolishedZhById = window.__ag_active_polished_zh_by_id;
+      window.__ag_prev_polished_zh_by_id = prevPolishedZhById;
+    }
+    officialEnById = nextEnById;
+    officialZhById = nextOffById;
+    polishedZhById = nextPolById;
+    window.__ag_active_polished_zh_by_id = nextPolById;
+    window.__ag_catalog_overlay_state = {
+      active: true,
+      loaded: true,
+      entryCount: nextPolById.size,
+      synthesizeCount: (Number(window.__ag_catalog_overlay_state?.synthesizeCount) || 0) + 1,
+      customEntryCount: Number(I18N_CUSTOM_SLOT?.customEntryCount) || 0,
+      skippedInvalidCount,
+      parseErrorCount: Array.isArray(I18N_CUSTOM_SLOT?.parseErrors) ? I18N_CUSTOM_SLOT.parseErrors.length : 0,
+      polishEnabled: isI18nPolishEnabled()
+    };
+    return true;
+  }
+
+  function findMainJsScriptInfo() {
+    let basePrefix = '';
+    let verParam = null;
+    let foundMainScript = false;
+    try {
+      if (typeof document !== 'undefined' && document.scripts) {
+        for (let i = document.scripts.length - 1; i >= 0; i--) {
+          const src = document.scripts[i].getAttribute && document.scripts[i].getAttribute('src');
+          if (src && src.indexOf('/main.js') !== -1) {
+            foundMainScript = true;
+            const u = new URL(src, window.location.href);
+            if (u.pathname.endsWith('/main.js')) {
+              basePrefix = u.origin === window.location.origin ? u.pathname.slice(0, -8) : `${u.origin}${u.pathname.slice(0, -8)}`;
+              verParam = u.searchParams.get('v');
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return { foundMainScript, basePrefix, verParam };
+  }
+
+  function resolveHostCatalogUrl(localeName) {
+    const { basePrefix, verParam } = findMainJsScriptInfo();
+    const base = `${basePrefix}/i18n/${encodeURIComponent(localeName)}.json`;
+    return verParam ? `${base}?v=${encodeURIComponent(verParam)}` : base;
+  }
+
+  let catalogPromiseSubscribed = false;
+  function ensureOfficialCatalogsLoaded() {
+    if (IS_SWARM_PLUGIN_FRAME || !ENABLED || !HAS_LOCALE_PACK || MODULES.i18n === false) return;
+    if (
+      window.__ag_official_catalogs_raw &&
+      window.__ag_official_catalogs_raw.en &&
+      window.__ag_official_catalogs_raw.zhCN
+    ) {
+      if (!polishedZhById) {
+        synthesizeCatalogMaps(window.__ag_official_catalogs_raw.en, window.__ag_official_catalogs_raw.zhCN);
+      }
+      return;
+    }
+    if (typeof window.fetch !== 'function') return;
+    // Wait until DOMContentLoaded if `<script src=".../main.js?v=...">` isn't in `<head>` yet so `?v=` cache-buster is preserved
+    const { foundMainScript } = findMainJsScriptInfo();
+    if (!foundMainScript && !document.body && typeof window.addEventListener === 'function') {
+      if (!window.__ag_catalog_dcl_queued) {
+        window.__ag_catalog_dcl_queued = true;
+        window.addEventListener(
+          'DOMContentLoaded',
+          () => {
+            window.__ag_catalog_dcl_queued = false;
+            ensureOfficialCatalogsLoaded();
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
+
+    if (!window.__ag_official_catalogs_promise) {
+      catalogPromiseSubscribed = false;
+      const enUrl = resolveHostCatalogUrl('en');
+      const zhUrl = resolveHostCatalogUrl('zh-CN');
+      window.__ag_official_catalogs_promise = Promise.all([
+        window.fetch(enUrl, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)),
+        window.fetch(zhUrl, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null))
+      ])
+        .then(([enJson, zhJson]) => {
+          if (enJson && zhJson && typeof enJson === 'object' && typeof zhJson === 'object') {
+            window.__ag_official_catalogs_raw = { en: enJson, zhCN: zhJson };
+            return window.__ag_official_catalogs_raw;
+          }
+          // Allow future retry on transient failure (`P1-3`)
+          window.__ag_official_catalogs_promise = null;
+          return null;
+        })
+        .catch(() => {
+          window.__ag_official_catalogs_promise = null;
+          return null;
+        });
+    }
+
+    // Attach `.then(...)` AT MOST ONCE per runtime closure (`R3-P0`: prevents 500-1000x microtask synthesis storm on cold boot!)
+    if (!catalogPromiseSubscribed) {
+      catalogPromiseSubscribed = true;
+      const subscribedPromise = window.__ag_official_catalogs_promise;
+      subscribedPromise.then((rawPair) => {
+        if (!rawPair) {
+          if (window.__ag_official_catalogs_promise === null) {
+            catalogPromiseSubscribed = false;
+          }
+          return;
+        }
+        if (window.__ag_ensure_official_catalogs_loaded !== ensureOfficialCatalogsLoaded) {
+          return;
+        }
+        if (!polishedZhById && synthesizeCatalogMaps(rawPair.en, rawPair.zhCN)) {
+          bumpI18nRenderEpoch();
+          if (typeof window.__ag_apply_i18n_dom_state === 'function') {
+            window.__ag_apply_i18n_dom_state(true);
+          }
+        }
+      });
+    }
+  }
+  window.__ag_ensure_official_catalogs_loaded = ensureOfficialCatalogsLoaded;
+
+  function wrapChromeI18nObject(i18nObj) {
+    if (!i18nObj || typeof i18nObj !== 'object' || typeof i18nObj.getMessage !== 'function') return i18nObj;
+    const origGetMessage =
+      typeof i18nObj.__ag_orig_get_message === 'function' ? i18nObj.__ag_orig_get_message : i18nObj.getMessage;
+    try {
+      Object.defineProperty(i18nObj, '__ag_orig_get_message', {
+        value: origGetMessage,
+        configurable: true,
+        enumerable: false,
+        writable: true
+      });
+    } catch (e) {}
+
+    const wrappedGetMessage = function (msgId, substitutions, options) {
+      const key = String(msgId ?? '');
+      if (ENABLED && HAS_LOCALE_PACK && MODULES.i18n !== false && isEffectiveSimplifiedChinese()) {
+        if (!polishedZhById) {
+          ensureOfficialCatalogsLoaded();
+        }
+        if (isI18nPolishEnabled()) {
+          if (polishedZhById && polishedZhById.has(key)) {
+            const out = formatChromeI18nEntry(polishedZhById.get(key), substitutions, options);
+            recordEmittedGetMessage(out, key, substitutions, options);
+            return out;
+          }
+        } else if (!isHostNativeSimplifiedChineseLocale() && officialZhById && officialZhById.has(key)) {
+          const out = formatChromeI18nEntry(officialZhById.get(key), substitutions, options);
+          recordEmittedGetMessage(out, key, substitutions, options);
+          return out;
+        }
+      }
+      const nativeOut = origGetMessage.call(this, msgId, substitutions, options);
+      if (
+        key &&
+        typeof nativeOut === 'string' &&
+        nativeOut &&
+        ENABLED &&
+        HAS_LOCALE_PACK &&
+        MODULES.i18n !== false &&
+        (isEffectiveSimplifiedChinese() || !isOfficialLanguageSwitchActive())
+      ) {
+        recordEmittedGetMessage(nativeOut, key, substitutions, options);
+      }
+      return nativeOut;
+    };
+
+    try {
+      i18nObj.getMessage = wrappedGetMessage;
+    } catch (e) {}
+    return i18nObj;
+  }
+
+  function unhookChromeI18nOverlay() {
+    try {
+      const cur = window.chrome && window.chrome.i18n;
+      if (cur && typeof cur.__ag_orig_get_message === 'function') {
+        cur.getMessage = cur.__ag_orig_get_message;
+      }
+      if (window.chrome && typeof window.chrome === 'object') {
+        const desc = Object.getOwnPropertyDescriptor(window.chrome, 'i18n');
+        if (desc && (desc.get || desc.set) && desc.configurable !== false) {
+          Object.defineProperty(window.chrome, 'i18n', {
+            value: cur,
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+        }
+      }
+    } catch (e) {}
+  }
+  window.__ag_unhook_chrome_i18n = unhookChromeI18nOverlay;
+
+  function installChromeI18nHookAndLoadCatalogs() {
+    if (IS_SWARM_PLUGIN_FRAME || !ENABLED || !HAS_LOCALE_PACK || MODULES.i18n === false) return;
+    if (typeof window === 'undefined' || !window.location || !/^https?:$/i.test(window.location.protocol)) return;
+
+    try {
+      if (!window.chrome || typeof window.chrome !== 'object') {
+        window.chrome = {};
+      }
+      if (window.chrome.i18n && typeof window.chrome.i18n === 'object') {
+        wrapChromeI18nObject(window.chrome.i18n);
+      }
+      const desc = Object.getOwnPropertyDescriptor(window.chrome, 'i18n');
+      if (!desc || desc.configurable !== false) {
+        let internalI18n = window.chrome.i18n;
+        Object.defineProperty(window.chrome, 'i18n', {
+          configurable: true,
+          enumerable: true,
+          get() {
+            return internalI18n;
+          },
+          set(nextVal) {
+            internalI18n = wrapChromeI18nObject(nextVal);
+          }
+        });
+      }
+    } catch (e) {}
+
+    if (
+      window.__ag_official_catalogs_raw &&
+      window.__ag_official_catalogs_raw.en &&
+      window.__ag_official_catalogs_raw.zhCN
+    ) {
+      synthesizeCatalogMaps(window.__ag_official_catalogs_raw.en, window.__ag_official_catalogs_raw.zhCN);
+      return;
+    }
+
+    // Lazy fetch: only pull catalogs at boot when Chinese is active (skip unnecessary fetches for pure English users)
+    if (isEffectiveSimplifiedChinese()) {
+      ensureOfficialCatalogsLoaded();
+    }
+  }
+
+  installChromeI18nHookAndLoadCatalogs();
+
+  function applyPolishTransformsToZhString(zhVal, enHint = '') {
+    if (typeof zhVal !== 'string' || !zhVal) return zhVal;
+    const { finalVal } = evaluateFourLayerPolishedText(enHint, zhVal, true, false);
+    return finalVal;
+  }
+
+  function dictLookupCore(s) {
+    const hasOverlayScope = typeof OVERRIDE_LAYER !== 'undefined' && typeof isI18nPolishEnabled === 'function';
+    if (hasOverlayScope && !isI18nPolishEnabled()) {
+      if (IS_SWARM_PLUGIN_FRAME) return undefined;
+      if (!polishedZhById) {
+        ensureOfficialCatalogsLoaded();
+        // Return undefined briefly before catalog resolves to avoid flashing Chuanban strings while polish is OFF (`P1-3`)
+        return undefined;
+      }
+      const offExact = staticOfficialEnToZh[s];
+      if (typeof offExact === 'string') return offExact;
+      const c0Off = s.charCodeAt(0);
+      if (c0Off >= 65 && c0Off <= 90) {
+        const offCi = staticOfficialEnToZhCi.get(s.toLowerCase());
+        if (typeof offCi === 'string') return offCi;
+      }
+      return undefined;
+    }
+
+    if (!hasOverlayScope) {
+      const exact = DICT[s];
+      if (typeof exact === 'string') return exact;
+      if (SWARM_FRAME_ONLY_DICT && typeof SWARM_FRAME_ONLY_DICT[s] === 'string') return SWARM_FRAME_ONLY_DICT[s];
+      const sNorm = s.indexOf('\u2019') !== -1 || s.indexOf('\u2018') !== -1 ? s.replace(RE_CURLY_APOS, "'") : s;
+      if (sNorm !== s && typeof DICT[sNorm] === 'string') return DICT[sNorm];
+      if (DICT_APOS.has(sNorm)) return DICT_APOS.get(sNorm);
+      const c0 = sNorm.charCodeAt(0);
+      if (c0 < 65 || c0 > 90) return undefined;
+      return DICT_CI.get(sNorm.toLowerCase());
+    }
+
+    // 4-Layer Onion Resolution for DOM / Context Menu / Cohort B lookups (`P0-1` + `P1-1`)
+    const sNorm = s.indexOf('\u2019') !== -1 || s.indexOf('\u2018') !== -1 ? s.replace(RE_CURLY_APOS, "'") : s;
+    const low = sNorm.toLowerCase();
     const c0 = sNorm.charCodeAt(0);
-    if (c0 < 65 || c0 > 90) return undefined;
-    return DICT_CI.get(sNorm.toLowerCase());
+    const isCapitalized = c0 >= 65 && c0 <= 90;
+
+    if (polishedZhById && Object.prototype.hasOwnProperty.call(staticEnToPolished, s)) {
+      return staticEnToPolished[s];
+    }
+
+    const offZh =
+      staticOfficialEnToZh[s] ??
+      staticOfficialEnToZh[sNorm] ??
+      (isCapitalized ? staticOfficialEnToZhCi.get(low) : undefined) ??
+      '';
+
+    let coreBase =
+      (typeof DICT[s] === 'string' ? DICT[s] : null) ??
+      (SWARM_FRAME_ONLY_DICT && typeof SWARM_FRAME_ONLY_DICT[s] === 'string' ? SWARM_FRAME_ONLY_DICT[s] : null) ??
+      (sNorm !== s && typeof DICT[sNorm] === 'string' ? DICT[sNorm] : null) ??
+      (DICT_APOS.has(sNorm) ? DICT_APOS.get(sNorm) : null) ??
+      (isCapitalized ? DICT_CI.get(low) : null) ??
+      null;
+
+    const hasPackHit = Boolean(PACK_LAYER.lookupEn(s) || (offZh && PACK_LAYER.lookupZh(offZh)) || (coreBase && PACK_LAYER.lookupZh(coreBase)));
+    const hasOvrHit = Boolean(
+      OVERRIDE_LAYER.lookupEn(s) || (offZh && OVERRIDE_LAYER.lookupZh(offZh)) || (coreBase && OVERRIDE_LAYER.lookupZh(coreBase))
+    );
+
+    if (coreBase === null && !offZh && !hasPackHit && !hasOvrHit) {
+      return undefined;
+    }
+
+    let chuanbanVal = coreBase;
+    if (
+      chuanbanVal === null ||
+      (offZh && hasUserOverriddenOfficialTermIn(offZh) && !hasUserOverriddenOfficialTermIn(chuanbanVal))
+    ) {
+      chuanbanVal = offZh
+        ? applyCompiledTermsSafe(offZh, COMPILED_CHUANBAN_CORE_TERMS, ALLOW_CORE_ARTIFACT_RULE ? s : '')
+        : coreBase || s;
+    }
+
+    let afterPack = chuanbanVal;
+    if (PACK_LAYER.hasAny) {
+      const pSent = PACK_LAYER.lookupEn(s) ?? (offZh ? PACK_LAYER.lookupZh(offZh) : null) ?? PACK_LAYER.lookupZh(chuanbanVal);
+      if (typeof pSent === 'string') afterPack = pSent;
+      else if (PACK_LAYER.compiledTerms) afterPack = PACK_LAYER.applyTerms(chuanbanVal);
+    }
+
+    let finalVal = afterPack;
+    if (OVERRIDE_LAYER.hasAny) {
+      const oSent =
+        OVERRIDE_LAYER.lookupEn(s) ??
+        OVERRIDE_LAYER.lookupZh(afterPack) ??
+        OVERRIDE_LAYER.lookupZh(chuanbanVal) ??
+        (offZh ? OVERRIDE_LAYER.lookupZh(offZh) : null);
+      if (typeof oSent === 'string') finalVal = oSent;
+      else if (OVERRIDE_LAYER.compiledTerms) finalVal = OVERRIDE_LAYER.applyTerms(afterPack);
+    }
+
+    return finalVal;
   }
 
   function dictLookup(s) {
@@ -1755,15 +2790,16 @@
       const currentVal = node.nodeValue;
       if (!currentVal) return;
 
+      const activeVer = typeof getActiveI18nRenderVer === 'function' ? getActiveI18nRenderVer() : PATCH_VERSION;
       const rec = origTextMap.get(node);
-      if (rec && rec.lastVal === currentVal && rec.ver === PATCH_VERSION) {
+      if (rec && rec.lastVal === currentVal && rec.ver === activeVer) {
         return;
       }
       const origRaw = rec && rec.lastVal === currentVal ? rec.origRaw : currentVal;
 
       const nextVal = computeTextTranslation(origRaw, node.parentElement, node);
       if (nextVal !== null) {
-        origTextMap.set(node, { origRaw, lastVal: nextVal, ver: PATCH_VERSION });
+        origTextMap.set(node, { origRaw, lastVal: nextVal, ver: activeVer });
         if (node.nodeValue !== nextVal) {
           node.nodeValue = nextVal;
         }
@@ -1783,9 +2819,10 @@
         delete el[verProp];
         return;
       }
+      const activeAttrVer = typeof getActiveI18nRenderVer === 'function' ? getActiveI18nRenderVer() : PATCH_VERSION;
       const savedOrig = el.getAttribute(origDataAttr);
       const savedLast = el.getAttribute(lastDataAttr);
-      if (savedOrig !== null && savedLast === cur && el[verProp] === PATCH_VERSION) {
+      if (savedOrig !== null && savedLast === cur && el[verProp] === activeAttrVer) {
         return;
       }
       const origVal = savedOrig !== null && savedLast === cur ? savedOrig : cur;
@@ -1801,7 +2838,7 @@
       if (typeof nextVal === 'string') {
         if (savedOrig !== origVal) el.setAttribute(origDataAttr, origVal);
         if (savedLast !== nextVal) el.setAttribute(lastDataAttr, nextVal);
-        el[verProp] = PATCH_VERSION;
+        el[verProp] = activeAttrVer;
         if (cur !== nextVal) {
           el.setAttribute(attrName, nextVal);
         }
@@ -2786,7 +3823,8 @@
 
         const scopedHit = CM_SCOPED_DICT[trimmed];
         if (typeof scopedHit === 'string') {
-          return rawLabel.replace(trimmed, () => scopedHit);
+          const polishedScoped = isI18nPolishEnabled() ? applyUserCustomOnlyToString(scopedHit) : scopedHit;
+          return rawLabel.replace(trimmed, () => polishedScoped);
         }
 
         const direct = computeTextTranslation(rawLabel, cmDummyBtn);
@@ -2860,7 +3898,8 @@
       }
 
       const onTranslateContextMenuReq = (ev) => {
-        if (!ENABLED || isUiEnglish()) return;
+        if (!ENABLED || !isEffectiveSimplifiedChinese()) return;
+        if (isHostNativeSimplifiedChineseLocale() && !isI18nPolishEnabled()) return;
         const rawReq = ev && typeof ev.detail === 'string' ? ev.detail : '';
         if (!rawReq) return;
         try {
@@ -2913,9 +3952,283 @@
 
     installNativeContextMenuTranslator();
 
-    function applyI18nDomState() {
+    // Reconcile mounted UI text nodes & attributes strictly from locked WeakMap anchors + Live GetMessage Emission LRU
+    // (`P0-2` + Opus `R2-1/R2-2/R2-3`: zero homonym collision, full `$PLACEHOLDER$` & attribute live revert, zero un-emitted body mutation)
+    function reconcileSingleElementAttr(el, attrName, origDataAttr, targetMode) {
+      if (!el || !el.hasAttribute || !el.hasAttribute(attrName)) return;
+      const cur = el.getAttribute(attrName);
+      if (!cur) return;
+      const trimmed = cur.trim();
+      if (!trimmed) return;
+      if (attrName === 'aria-label' && SKIP_ARIA_LABEL_VALUES.has(trimmed)) return;
+
+      let elAnchors = attrAnchorMap.get(el);
+      let anchor = elAnchors ? elAnchors[attrName] : null;
+      let desiredTrimmed = null;
+
+      if (anchor && anchor.lastTrimmed === trimmed) {
+        if (anchor.kind === 'call') {
+          const out = formatCatalogCallForMode(anchor, targetMode);
+          desiredTrimmed = typeof out === 'string' ? out.trim() : null;
+        } else if (anchor.kind === 'dom-attr') {
+          if (targetMode === 'en') {
+            desiredTrimmed = anchor.origTrim;
+          } else if (targetMode === 'official-zh') {
+            desiredTrimmed =
+              staticOfficialEnToZh[anchor.origTrim] ??
+              staticOfficialEnToZhCi.get(anchor.origTrim.toLowerCase()) ??
+              anchor.origTrim;
+          } else {
+            desiredTrimmed = resolveAttrTranslation(anchor.origTrim, el) ?? anchor.origTrim;
+          }
+        }
+      } else {
+        anchor = null;
+        const lastDataAttr = origDataAttr + '-last';
+        const savedOrig = el.getAttribute(origDataAttr);
+        const savedLast = el.getAttribute(lastDataAttr);
+        if (savedOrig !== null && savedLast === cur) {
+          const origTrim = savedOrig.trim();
+          const fromLru = resolveCallResolutionFromLru(origTrim, targetMode);
+          if (fromLru) {
+            anchor = fromLru.lockAnchor;
+            desiredTrimmed = fromLru.desiredTrimmed;
+          } else if (origTrim) {
+            if (targetMode === 'en') {
+              desiredTrimmed = origTrim;
+            } else if (targetMode === 'official-zh') {
+              desiredTrimmed =
+                staticOfficialEnToZh[origTrim] ?? staticOfficialEnToZhCi.get(origTrim.toLowerCase()) ?? origTrim;
+            } else {
+              desiredTrimmed = resolveAttrTranslation(origTrim, el) ?? origTrim;
+            }
+            anchor = { kind: 'dom-attr', origTrim, lastTrimmed: desiredTrimmed };
+          }
+        } else {
+          const fromLru = resolveCallResolutionFromLru(trimmed, targetMode);
+          if (!fromLru) return;
+          anchor = fromLru.lockAnchor;
+          desiredTrimmed = fromLru.desiredTrimmed;
+        }
+      }
+
+      if (!desiredTrimmed) return;
+      const leadIdx = cur.indexOf(trimmed);
+      const lead = leadIdx > 0 ? cur.slice(0, leadIdx) : '';
+      const tail = cur.slice((leadIdx >= 0 ? leadIdx : 0) + trimmed.length);
+      const nextVal = lead + desiredTrimmed + tail;
+
+      if (anchor) {
+        anchor.lastTrimmed = desiredTrimmed;
+        if (!elAnchors) {
+          elAnchors = Object.create(null);
+          attrAnchorMap.set(el, elAnchors);
+        }
+        elAnchors[attrName] = anchor;
+      }
+
+      if (cur !== nextVal) {
+        el.setAttribute(attrName, nextVal);
+      }
+
+      const lastDataAttr = origDataAttr + '-last';
+      const verProp = '__ag_attr_ver_' + attrName;
+      if (anchor && anchor.kind === 'call') {
+        const hostBase = formatCatalogCallForMode(
+          anchor,
+          isHostNativeSimplifiedChineseLocale() ? 'official-zh' : 'en'
+        );
+        const hostBaseTrim = typeof hostBase === 'string' ? hostBase.trim() : '';
+        if (hostBaseTrim && desiredTrimmed !== hostBaseTrim) {
+          el.setAttribute(origDataAttr, lead + hostBaseTrim + tail);
+          el.setAttribute(lastDataAttr, nextVal);
+          el[verProp] = getActiveI18nRenderVer();
+        } else {
+          if (el.hasAttribute(origDataAttr)) el.removeAttribute(origDataAttr);
+          if (el.hasAttribute(lastDataAttr)) el.removeAttribute(lastDataAttr);
+        }
+      } else if (anchor && anchor.kind === 'dom-attr') {
+        if (desiredTrimmed !== anchor.origTrim) {
+          el.setAttribute(origDataAttr, lead + anchor.origTrim + tail);
+          el.setAttribute(lastDataAttr, nextVal);
+          el[verProp] = getActiveI18nRenderVer();
+        } else {
+          if (el.hasAttribute(origDataAttr)) el.removeAttribute(origDataAttr);
+          if (el.hasAttribute(lastDataAttr)) el.removeAttribute(lastDataAttr);
+        }
+      }
+    }
+
+    function reconcileElementAttrs(el, targetMode) {
+      if (!el || el.nodeType !== 1 || !el.hasAttribute) return;
+      if (el.hasAttribute('title')) reconcileSingleElementAttr(el, 'title', 'data-ag-orig-title', targetMode);
+      if (el.hasAttribute('placeholder')) {
+        reconcileSingleElementAttr(el, 'placeholder', 'data-ag-orig-placeholder', targetMode);
+      }
+      if (el.hasAttribute('aria-label')) {
+        reconcileSingleElementAttr(el, 'aria-label', 'data-ag-orig-aria-label', targetMode);
+      }
+    }
+
+    function reconcileMarkdownChromeAttrs(container, targetMode) {
+      if (!container || container.nodeType !== 1) return;
+      if (isMarkdownChromeAttrTarget(container)) {
+        reconcileElementAttrs(container, targetMode);
+      }
+      if (!container.querySelectorAll) return;
+      const els = container.querySelectorAll(MARKDOWN_UI_ATTR_SELECTOR);
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        if (
+          !el.closest ||
+          !el.closest('pre, code, .monaco-editor, .monaco-diff-editor, .view-lines, .xterm, .code-line .line-content, .code-line .token')
+        ) {
+          reconcileElementAttrs(el, targetMode);
+        }
+      }
+    }
+
+    function reconcileMountedCatalogDomOnce(targetMode) {
+      if (IS_SWARM_PLUGIN_FRAME || !document.body || !polishedZhById) return;
+      reconcileElementAttrs(document.body, targetMode);
+
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+        {
+          acceptNode(node) {
+            if (node.nodeType === 1) {
+              if (isPdfSubtree(node)) return NodeFilter.FILTER_REJECT;
+              if (node.matches && node.matches(EXCLUDE_SELECTOR)) {
+                if (node.matches('[data-markdown-root]')) {
+                  reconcileMarkdownChromeAttrs(node, targetMode);
+                  return NodeFilter.FILTER_REJECT;
+                }
+                if (isFormAttrTarget(node) && canTranslateElementAttrs(node)) {
+                  reconcileElementAttrs(node, targetMode);
+                }
+                return NodeFilter.FILTER_REJECT;
+              }
+              reconcileElementAttrs(node, targetMode);
+              return NodeFilter.FILTER_SKIP;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        }
+      );
+
+      while (walker.nextNode()) {
+        const tNode = walker.currentNode;
+        const cur = tNode.nodeValue;
+        if (!cur) continue;
+        const trimmed = cur.trim();
+        if (!trimmed) continue;
+
+        let anchor = canonicalDomMap.get(tNode);
+        let desiredTrimmed = null;
+
+        if (anchor && anchor.lastTrimmed === trimmed) {
+          if (anchor.kind === 'call') {
+            const out = formatCatalogCallForMode(anchor, targetMode);
+            desiredTrimmed = typeof out === 'string' ? out.trim() : null;
+          } else if (anchor.kind === 'dom') {
+            if (targetMode === 'en') {
+              desiredTrimmed = anchor.origTrim;
+            } else if (targetMode === 'official-zh') {
+              desiredTrimmed =
+                staticOfficialEnToZh[anchor.origTrim] ??
+                staticOfficialEnToZhCi.get(anchor.origTrim.toLowerCase()) ??
+                anchor.origTrim;
+            } else {
+              const comp = computeTextTranslation(anchor.origTrim, tNode.parentElement, tNode);
+              desiredTrimmed = typeof comp === 'string' ? comp.trim() : anchor.origTrim;
+            }
+          }
+        } else {
+          anchor = null;
+          const origRec = origTextMap.get(tNode);
+          if (origRec && origRec.lastVal === cur && origRec.origRaw) {
+            const origTrim = origRec.origRaw.trim();
+            const fromLru = resolveCallResolutionFromLru(origTrim, targetMode);
+            if (fromLru) {
+              anchor = fromLru.lockAnchor;
+              desiredTrimmed = fromLru.desiredTrimmed;
+            } else if (origTrim) {
+              if (targetMode === 'en') {
+                desiredTrimmed = origTrim;
+              } else if (targetMode === 'official-zh') {
+                desiredTrimmed =
+                  staticOfficialEnToZh[origTrim] ??
+                  staticOfficialEnToZhCi.get(origTrim.toLowerCase()) ??
+                  origTrim;
+              } else {
+                const comp = computeTextTranslation(origTrim, tNode.parentElement, tNode);
+                desiredTrimmed = typeof comp === 'string' ? comp.trim() : origTrim;
+              }
+              anchor = { kind: 'dom', origTrim, lastTrimmed: desiredTrimmed };
+            }
+          } else {
+            const fromLru = resolveCallResolutionFromLru(trimmed, targetMode);
+            if (!fromLru) continue;
+            anchor = fromLru.lockAnchor;
+            desiredTrimmed = fromLru.desiredTrimmed;
+          }
+        }
+
+        if (!desiredTrimmed) continue;
+        const leadIdx = cur.indexOf(trimmed);
+        const lead = leadIdx > 0 ? cur.slice(0, leadIdx) : '';
+        const tail = cur.slice((leadIdx >= 0 ? leadIdx : 0) + trimmed.length);
+        const nextNodeVal = lead + desiredTrimmed + tail;
+
+        if (anchor) {
+          anchor.lastTrimmed = desiredTrimmed;
+          canonicalDomMap.set(tNode, anchor);
+        }
+        if (tNode.nodeValue !== nextNodeVal) {
+          tNode.nodeValue = nextNodeVal;
+        }
+
+        // Keep `origTextMap` synchronized with the host's native baseline (`official-zh` on Cohort A, `en` on Cohort B)
+        let hostBaseTrim = '';
+        if (anchor && anchor.kind === 'call') {
+          const hb = formatCatalogCallForMode(anchor, isHostNativeSimplifiedChineseLocale() ? 'official-zh' : 'en');
+          hostBaseTrim = typeof hb === 'string' ? hb.trim() : '';
+        } else if (anchor && anchor.kind === 'dom') {
+          hostBaseTrim = anchor.origTrim;
+        }
+        if (hostBaseTrim && desiredTrimmed !== hostBaseTrim) {
+          origTextMap.set(tNode, {
+            origRaw: lead + hostBaseTrim + tail,
+            lastVal: nextNodeVal,
+            ver: getActiveI18nRenderVer()
+          });
+        } else {
+          origTextMap.delete(tNode);
+        }
+      }
+    }
+
+    let lastAppliedDomI18nSig = '';
+    function applyI18nDomState(forceReconcile = false) {
       if (!document.body) return;
-      const suspendDomI18n = isUiEnglish() || isHostNativeNonEnLocale();
+      if (isEffectiveSimplifiedChinese() && !polishedZhById && !IS_SWARM_PLUGIN_FRAME) {
+        ensureOfficialCatalogsLoaded();
+      }
+      if (window.__ag_catalog_overlay_state) {
+        window.__ag_catalog_overlay_state.polishEnabled = isI18nPolishEnabled();
+      }
+      const officialSwitchOn = isOfficialLanguageSwitchActive();
+      const zhSimp = isEffectiveSimplifiedChinese();
+      const polishOn = isI18nPolishEnabled();
+      const curStateSig = `${PATCH_VERSION}|off:${officialSwitchOn ? 1 : 0}|host:${getHostNativeLocale()}|zh:${zhSimp ? 1 : 0}|pol:${polishOn ? 1 : 0}|cat:${polishedZhById ? 1 : 0}`;
+      const stateChanged = forceReconcile || curStateSig !== lastAppliedDomI18nSig;
+      if (stateChanged) {
+        lastAppliedDomI18nSig = curStateSig;
+        bumpI18nRenderEpoch();
+      }
+
+      const suspendDomI18n = !zhSimp || officialSwitchOn || isHostNativeNonEnLocale();
       window.__ag_i18n_dom_scanning_active = !suspendDomI18n;
       if (suspendDomI18n) {
         dirtyRoots.clear();
@@ -2936,7 +4249,7 @@
           } catch (e) {}
         }
         if (IS_SWARM_PLUGIN_FRAME) {
-          if (!isUiEnglish()) {
+          if (zhSimp && polishOn) {
             if (swarmShieldCleanups.length === 0) {
               installSwarmDomShields();
             } else {
@@ -2957,23 +4270,55 @@
                 swarmShieldRefreshers[i]();
               } catch (e) {}
             }
+            restoreAllTranslations(document.body);
+          }
+        } else if (stateChanged) {
+          if (isHostNativeSimplifiedChineseLocale()) {
+            reconcileMountedCatalogDomOnce(polishOn ? 'polished-zh' : 'official-zh');
+          } else {
+            restoreAllTranslations(document.body);
+            if (!isHostNativeNonEnLocale() && polishedZhById) {
+              reconcileMountedCatalogDomOnce('en');
+            }
           }
         }
-        restoreAllTranslations(document.body);
       } else {
-        if (IS_SWARM_PLUGIN_FRAME && swarmShieldCleanups.length === 0) {
-          installSwarmDomShields();
-        } else if (IS_SWARM_PLUGIN_FRAME) {
-          for (let i = 0; i < swarmShieldRefreshers.length; i++) {
+        if (IS_SWARM_PLUGIN_FRAME) {
+          if (polishOn) {
+            if (swarmShieldCleanups.length === 0) {
+              installSwarmDomShields();
+            } else {
+              for (let i = 0; i < swarmShieldRefreshers.length; i++) {
+                try {
+                  swarmShieldRefreshers[i]();
+                } catch (e) {}
+              }
+            }
+          } else {
+            if (swarmShieldCleanups.length === 0 && typeof window.__ag_cleanup_swarm_dom_shields === 'function') {
+              try {
+                window.__ag_cleanup_swarm_dom_shields(true);
+              } catch (e) {}
+            }
+            for (let i = 0; i < swarmShieldRefreshers.length; i++) {
+              try {
+                swarmShieldRefreshers[i]();
+              } catch (e) {}
+            }
+            restoreAllTranslations(document.body);
+          }
+        }
+        if (stateChanged) {
+          if (!IS_SWARM_PLUGIN_FRAME && polishedZhById) {
+            reconcileMountedCatalogDomOnce(polishOn ? 'polished-zh' : 'official-zh');
+          }
+          if (!IS_SWARM_PLUGIN_FRAME || polishOn) {
             try {
-              swarmShieldRefreshers[i]();
+              scanAndTranslate(document.body);
             } catch (e) {}
           }
         }
-        try {
-          scanAndTranslate(document.body);
-        } catch (e) {}
-        if (window.__ag_i18n_observer) {
+        if (window.__ag_i18n_observer && (!IS_SWARM_PLUGIN_FRAME || polishOn)) {
           try {
             window.__ag_i18n_observer.disconnect();
             window.__ag_i18n_observer.observe(document.body, I18N_OBS_OPTS);

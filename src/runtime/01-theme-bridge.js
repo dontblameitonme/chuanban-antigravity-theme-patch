@@ -1,10 +1,19 @@
   // ============================================================================
   // 0.8 v6.2.0 Single-Source-of-Truth Theme Bridge (`bridge` ↔ `yield` Dual-Mode)
   // ============================================================================
+  const BRIDGE_USER_THEMES_SLOT =
+    typeof USER_THEMES_SLOT !== 'undefined' && USER_THEMES_SLOT
+      ? USER_THEMES_SLOT
+      : (typeof window !== 'undefined' && window.__ag_user_themes_slot) || null;
   const CHUANBAN_THEMES_BUNDLE = __AG_THEMES_BUNDLE__;
-  const CHUANBAN_WALLPAPER_DATA_URIS = __AG_WALLPAPER_DATA_URIS__;
+  const CHUANBAN_WALLPAPER_DATA_URIS = Object.assign(
+    {},
+    __AG_WALLPAPER_DATA_URIS__ || {},
+    (BRIDGE_USER_THEMES_SLOT && BRIDGE_USER_THEMES_SLOT.wallpaperDataUris) || {}
+  );
 
   const BRIDGE_VARS_STYLE_ID = 'ag-theme-bridge-vars';
+  const BRIDGE_SCOPED_CSS_STYLE_ID = 'ag-user-theme-scoped-css';
   const BRIDGE_WALLPAPER_ATTR = 'data-chuanban-bridge-wallpaper';
 
   const BRIDGE_SYNTAX_VAR_MAP = {
@@ -50,6 +59,7 @@
   ];
 
   const CHUANBAN_THEMES_BY_ID = new Map();
+  const USER_THEME_LOOKUP = Object.create(null);
   const CHUANBAN_KNOWN_PATCH_BG_HEXES = new Set();
   if (CHUANBAN_THEMES_BUNDLE && Array.isArray(CHUANBAN_THEMES_BUNDLE.themes)) {
     for (let i = 0; i < CHUANBAN_THEMES_BUNDLE.themes.length; i++) {
@@ -59,16 +69,56 @@
       if (t.seeds?.sidebar) CHUANBAN_KNOWN_PATCH_BG_HEXES.add(String(t.seeds.sidebar).toUpperCase());
     }
   }
+  if (BRIDGE_USER_THEMES_SLOT && Array.isArray(BRIDGE_USER_THEMES_SLOT.themes)) {
+    for (let i = 0; i < BRIDGE_USER_THEMES_SLOT.themes.length; i++) {
+      const ut = BRIDGE_USER_THEMES_SLOT.themes[i];
+      if (!ut || !ut.id || CHUANBAN_THEMES_BY_ID.has(ut.id)) continue;
+      CHUANBAN_THEMES_BY_ID.set(ut.id, ut);
+      USER_THEME_LOOKUP[String(ut.id).toLowerCase()] = ut.id;
+      if (ut.seeds?.background) CHUANBAN_KNOWN_PATCH_BG_HEXES.add(String(ut.seeds.background).toUpperCase());
+      if (ut.seeds?.sidebar) CHUANBAN_KNOWN_PATCH_BG_HEXES.add(String(ut.seeds.sidebar).toUpperCase());
+    }
+  }
 
-  function resolveChuanbanThemeEntry(rawPresetKey, mode) {
+  function getLiveUserThemesSlot() {
+    return (typeof window !== 'undefined' && window.__ag_user_themes_slot) || BRIDGE_USER_THEMES_SLOT || null;
+  }
+
+  function findRegisteredChuanbanThemeEntry(rawPresetKey, mode) {
     const isDark = mode === 'dark';
+    const wantMode = isDark ? 'dark' : 'light';
     const lookup = CHUANBAN_THEMES_BUNDLE?.presetLookup || {};
     const key = String(rawPresetKey || '').trim().toLowerCase();
-    const mappedId = lookup[key] || rawPresetKey;
-    const hit = CHUANBAN_THEMES_BY_ID.get(mappedId);
-    if (hit && hit.mode === (isDark ? 'dark' : 'light')) {
-      return hit;
+    if (!key) return null;
+    if (Object.prototype.hasOwnProperty.call(lookup, key)) {
+      const builtinHit = CHUANBAN_THEMES_BY_ID.get(lookup[key]);
+      if (builtinHit && builtinHit.mode === wantMode) return builtinHit;
     }
+    const directBuiltin = CHUANBAN_THEMES_BY_ID.get(rawPresetKey);
+    if (directBuiltin && directBuiltin.mode === wantMode && !directBuiltin.isUserTheme) {
+      return directBuiltin;
+    }
+    // Always consult live `window.__ag_user_themes_slot` dynamically so hot-reloads while Appearance
+    // Settings is open never miss newly added themes or retain stale deleted themes across closures.
+    const liveSlot = getLiveUserThemesSlot();
+    const liveThemes = liveSlot && Array.isArray(liveSlot.themes) ? liveSlot.themes : [];
+    for (let i = 0; i < liveThemes.length; i++) {
+      const ut = liveThemes[i];
+      if (!ut || !ut.id || ut.mode !== wantMode) continue;
+      if (ut.id === rawPresetKey || String(ut.id).toLowerCase() === key) {
+        if (ut.seeds?.background) CHUANBAN_KNOWN_PATCH_BG_HEXES.add(String(ut.seeds.background).toUpperCase());
+        if (ut.seeds?.sidebar) CHUANBAN_KNOWN_PATCH_BG_HEXES.add(String(ut.seeds.sidebar).toUpperCase());
+        return ut;
+      }
+    }
+    return null;
+  }
+  window.__ag_find_theme_entry_fn = findRegisteredChuanbanThemeEntry;
+
+  function resolveChuanbanThemeEntry(rawPresetKey, mode) {
+    const hit = findRegisteredChuanbanThemeEntry(rawPresetKey, mode);
+    if (hit) return hit;
+    const isDark = mode === 'dark';
     const fallbackId = isDark
       ? CHUANBAN_THEMES_BUNDLE?.defaultDarkPresetId || 'chuanban-onyx-slate-dark'
       : CHUANBAN_THEMES_BUNDLE?.defaultLightPresetId || 'chuanban-morandi-light';
@@ -227,19 +277,69 @@
     }
 
     const comp = ext.composer || {};
-    if (comp.trayBg) rootVars['--ag-composer-tray-bg'] = comp.trayBg;
-    if (comp.trayDivider) rootVars['--ag-composer-tray-divider'] = comp.trayDivider;
-    if (comp.cardBg) rootVars['--ag-composer-card-bg'] = comp.cardBg;
-    if (comp.sealBorder) rootVars['--ag-seal-chat-border'] = comp.sealBorder;
-    if (comp.sealHoverBorder) rootVars['--ag-seal-chat-hover-border'] = comp.sealHoverBorder;
-    if (comp.sealFocusBorder) rootVars['--ag-seal-chat-focus-border'] = comp.sealFocusBorder;
-    if (comp.sealFocusShadow) rootVars['--ag-seal-chat-focus-shadow'] = comp.sealFocusShadow;
-    if (comp.sendBtnBg) rootVars['--ag-send-btn-bg'] = comp.sendBtnBg;
-    if (comp.sendBtnHoverBg) rootVars['--ag-send-btn-hover-bg'] = comp.sendBtnHoverBg;
+    if (!yieldOfficial) {
+      const effCardForComp = (isStrong && seeds.cardStrong) || seeds.card || (isDark ? '#1B2125' : '#FFFFFF');
+      const effSidebarForComp = (isStrong && seeds.sidebarStrong) || seeds.sidebar || (isDark ? '#101417' : '#E8E3D9');
+      const effFgForComp = seeds.foreground || (isDark ? '#F3F0E4' : '#1F1E1D');
+      const effPriForComp = seeds.primary || (isDark ? '#4F8F9F' : '#3D6470');
+
+      rootVars['--ag-composer-tray-bg'] =
+        comp.trayBg || `color-mix(in srgb, ${effSidebarForComp} 65%, ${effCardForComp})`;
+      rootVars['--ag-composer-tray-divider'] =
+        comp.trayDivider || `color-mix(in srgb, ${effFgForComp} 12%, transparent)`;
+      rootVars['--ag-composer-card-bg'] = comp.cardBg || effCardForComp;
+      rootVars['--ag-seal-chat-border'] =
+        comp.sealBorder || `color-mix(in srgb, ${effFgForComp} ${isDark ? '18%' : '20%'}, ${effCardForComp})`;
+      rootVars['--ag-seal-chat-hover-border'] =
+        comp.sealHoverBorder || `color-mix(in srgb, ${effPriForComp} 46%, ${effCardForComp})`;
+      rootVars['--ag-seal-chat-focus-border'] = comp.sealFocusBorder || effPriForComp;
+      rootVars['--ag-seal-chat-focus-shadow'] =
+        comp.sealFocusShadow || `0 6px 20px -4px color-mix(in srgb, ${effPriForComp} 20%, transparent)`;
+      rootVars['--ag-send-btn-bg'] = comp.sendBtnBg || effPriForComp;
+      rootVars['--ag-send-btn-hover-bg'] =
+        comp.sendBtnHoverBg || `color-mix(in srgb, ${isDark ? '#FFFFFF' : '#000000'} 14%, ${effPriForComp})`;
+
+      // Auto-harmonize Sidebar Quota Card tokens (`--ag-qb-*`) for user sub-themes & extended presets without dedicated CSS blocks
+      if (theme.isUserTheme || ext.legacyPresetId === 'vintage-deep') {
+        const effOk = seeds.success || (isDark ? '#4CC38A' : '#1A7F37');
+        const effWarn = seeds.warning || (isDark ? '#E5A93C' : '#B45309');
+        const effCrit = seeds.error || (isDark ? '#F85149' : '#CF222E');
+        rootVars['--ag-qb-card-bg'] = isDark
+          ? `color-mix(in srgb, ${effFgForComp} 4.5%, transparent)`
+          : `color-mix(in srgb, ${effCardForComp} 82%, transparent)`;
+        rootVars['--ag-qb-card-hover-bg'] = isDark
+          ? `color-mix(in srgb, ${effFgForComp} 8.5%, transparent)`
+          : `color-mix(in srgb, ${effCardForComp} 96%, transparent)`;
+        rootVars['--ag-qb-border'] = `color-mix(in srgb, ${effFgForComp} 12%, transparent)`;
+        rootVars['--ag-qb-border-hover'] = `color-mix(in srgb, ${effFgForComp} 23%, transparent)`;
+        rootVars['--ag-qb-text'] = effFgForComp;
+        rootVars['--ag-qb-muted'] = rootVars['--muted-foreground'] || `color-mix(in srgb, ${effFgForComp} 58%, transparent)`;
+        rootVars['--ag-qb-track'] = `color-mix(in srgb, ${effFgForComp} 11%, transparent)`;
+        rootVars['--ag-qb-ring-track'] = `color-mix(in srgb, ${effFgForComp} 15%, transparent)`;
+        rootVars['--ag-qb-ok'] = effOk;
+        rootVars['--ag-qb-warn'] = effWarn;
+        rootVars['--ag-qb-crit'] = effCrit;
+        rootVars['--ag-qb-tt-bg'] = effCardForComp;
+        rootVars['--ag-qb-badge-bg'] = `color-mix(in srgb, ${effPriForComp} 13%, transparent)`;
+        rootVars['--ag-qb-badge-text'] = effPriForComp;
+        rootVars['--ag-qb-pill-bg'] = `color-mix(in srgb, ${effFgForComp} 6%, transparent)`;
+        rootVars['--ag-qb-pill-hover-bg'] = `color-mix(in srgb, ${effFgForComp} 11%, transparent)`;
+        rootVars['--ag-qb-seg-active-bg'] = isDark
+          ? `color-mix(in srgb, ${effFgForComp} 15%, transparent)`
+          : effCardForComp;
+        rootVars['--ag-qb-compact-outer-ok'] = effPriForComp;
+        rootVars['--ag-qb-compact-inner-ok'] = effOk;
+        rootVars['--ag-qb-compact-warn'] = effWarn;
+        rootVars['--ag-qb-compact-crit'] = effCrit;
+        rootVars['--ag-qb-compact-track'] = `color-mix(in srgb, ${effFgForComp} 15%, transparent)`;
+        rootVars['--ag-qb-compact-hover-bg'] = `color-mix(in srgb, ${effFgForComp} 6.5%, transparent)`;
+      }
+    }
 
     const attrs = {
       'data-ag-v7-mode': yieldOfficial ? 'yield' : 'bridge',
       'data-ag-v7-theme': theme.id,
+      'data-ag-user-theme': theme.isUserTheme ? '1' : '0',
       'data-ag-prose': ext.typography?.proseMode || 'editorial-serif',
       'data-ag-flat-surface': ext.renderHints?.disableBackdropBlur ? 'true' : 'false',
       'data-ag-zero-ink-bleed': ext.renderHints?.zeroInkBleedWin32 ? 'true' : 'false'
@@ -282,7 +382,10 @@
     if (IS_SWARM_PLUGIN_FRAME || !document.body) return;
     const existing = document.querySelector('[' + BRIDGE_WALLPAPER_ATTR + ']');
     const wp = !isNative && !yieldOfficial && theme?.wallpapers?.chat ? theme.wallpapers.chat : null;
-    const dataUri = wp ? CHUANBAN_WALLPAPER_DATA_URIS[wp.src] : null;
+    const liveWpMap = getLiveUserThemesSlot()?.wallpaperDataUris;
+    const dataUri = wp
+      ? (liveWpMap && liveWpMap[wp.src]) || CHUANBAN_WALLPAPER_DATA_URIS[wp.src] || null
+      : null;
 
     if (!wp || !dataUri || hasActiveWcvBrowserHole()) {
       if (existing) existing.remove();
@@ -323,15 +426,25 @@
   function clearChuanbanThemeBridge() {
     const styleEl = document.getElementById(BRIDGE_VARS_STYLE_ID);
     if (styleEl) styleEl.remove();
+    const scopedCssEl = document.getElementById(BRIDGE_SCOPED_CSS_STYLE_ID);
+    if (scopedCssEl) scopedCssEl.remove();
     const wpEl = document.querySelector && document.querySelector('[' + BRIDGE_WALLPAPER_ATTR + ']');
     if (wpEl) wpEl.remove();
     syncChatWallpaperBodyAttr(false);
     if (document.documentElement) {
-      for (const a of ['data-ag-v7-mode', 'data-ag-v7-theme', 'data-ag-prose', 'data-ag-flat-surface', 'data-ag-zero-ink-bleed', 'data-ag-contrast']) {
+      for (const a of [
+        'data-ag-v7-mode',
+        'data-ag-v7-theme',
+        'data-ag-user-theme',
+        'data-ag-prose',
+        'data-ag-flat-surface',
+        'data-ag-zero-ink-bleed',
+        'data-ag-contrast'
+      ]) {
         document.documentElement.removeAttribute(a);
       }
     }
-    window.__ag_v620_bridge_state = { active: false, mode: 'native', themeId: null };
+    window.__ag_v620_bridge_state = { active: false, mode: 'native', themeId: null, isUserTheme: false };
   }
   window.__ag_clear_v620_bridge = clearChuanbanThemeBridge;
 
@@ -389,6 +502,73 @@
       styleEl.disabled = false;
     }
 
+    // L2 Scoped Companion `<id>.css` Sandbox: active ONLY while this theme is active; zero residual on switch!
+    const scopedCssText = !yieldOfficial && typeof theme.scopedCss === 'string' ? theme.scopedCss.trim() : '';
+    let scopedCssEl = document.getElementById(BRIDGE_SCOPED_CSS_STYLE_ID);
+    if (scopedCssText && h) {
+      if (!scopedCssEl) {
+        scopedCssEl = document.createElement('style');
+        scopedCssEl.id = BRIDGE_SCOPED_CSS_STYLE_ID;
+        const userAnchor =
+          document.getElementById('ag-user-theme-vars') || document.getElementById('antigravity-user-custom-style');
+        if (userAnchor && userAnchor.parentNode === h) {
+          h.insertBefore(scopedCssEl, userAnchor);
+        } else {
+          h.appendChild(scopedCssEl);
+        }
+      }
+      scopedCssEl.setAttribute('data-ag-scoped-theme', theme.id);
+      if (scopedCssEl.textContent !== scopedCssText) {
+        scopedCssEl.textContent = scopedCssText;
+        // Post-parse Chromium CSSOM scrubber (`Opus R2 D3`): browser-normalized `cssRules` defeats `\75rl`, `@\69mport`, `image-set`, and quote tricks!
+        try {
+          const scrubRuleList = (ruleList) => {
+            if (!ruleList) return;
+            for (let ri = ruleList.length - 1; ri >= 0; ri--) {
+              const r = ruleList[ri];
+              if (!r) continue;
+              if (r.type === 3 || /^@import\b/i.test(String(r.cssText || ''))) {
+                try {
+                  (r.parentRule || r.parentStyleSheet)?.deleteRule(ri);
+                } catch (e) {}
+                continue;
+              }
+              if (r.cssRules && r.cssRules.length > 0) {
+                scrubRuleList(r.cssRules);
+              }
+              if (r.style && typeof r.style.length === 'number') {
+                const propsToRemove = [];
+                for (let pi = 0; pi < r.style.length; pi++) {
+                  const pName = r.style[pi];
+                  const pVal = String(r.style.getPropertyValue(pName) || '');
+                  if (/image-set\s*\(/i.test(pVal)) {
+                    propsToRemove.push(pName);
+                  } else if (/url\s*\(/i.test(pVal)) {
+                    const urls = pVal.match(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi) || [];
+                    const hasNonDataImg = urls.some((u) => !/^url\(\s*['"]?\s*data:image\//i.test(u));
+                    if (hasNonDataImg || urls.length === 0) propsToRemove.push(pName);
+                  }
+                }
+                for (let k = 0; k < propsToRemove.length; k++) {
+                  r.style.removeProperty(propsToRemove[k]);
+                }
+              }
+            }
+          };
+          if (scopedCssEl.sheet && scopedCssEl.sheet.cssRules) {
+            scrubRuleList(scopedCssEl.sheet.cssRules);
+          }
+        } catch (e) {}
+        window.__ag_style_rev = (window.__ag_style_rev || 0) + 1;
+      }
+      if (scopedCssEl.disabled) {
+        scopedCssEl.disabled = false;
+      }
+    } else if (scopedCssEl) {
+      scopedCssEl.remove();
+      window.__ag_style_rev = (window.__ag_style_rev || 0) + 1;
+    }
+
     const htmlEl = document.documentElement;
     if (htmlEl) {
       for (const [k, v] of Object.entries(attrs)) {
@@ -411,6 +591,9 @@
       active: true,
       mode: yieldOfficial ? 'yield' : 'bridge',
       themeId: theme.id,
+      themeLabel: theme.label || theme.id,
+      isUserTheme: Boolean(theme.isUserTheme),
+      hasScopedCss: Boolean(scopedCssText),
       legacyPresetId: theme.x_chuanban?.legacyPresetId || chosenKey,
       contrast
     };
@@ -631,7 +814,22 @@
             if (bridgeStorageDisposed) return;
             const prevSnapshot = Object.assign(Object.create(null), mirror);
             const userPickedOfficialBase = didUserChangeOfficialBasePreset(changes, prevSnapshot);
+            const hostLocaleChanged = Boolean(
+              changes &&
+                Object.prototype.hasOwnProperty.call(changes, 'agy.locale') &&
+                String(changes['agy.locale'] ?? '') !== String(prevSnapshot['agy.locale'] ?? '')
+            );
             const changed = applyNativeStorageBatch(changes);
+            if (hostLocaleChanged) {
+              setTimeout(() => {
+                if (typeof window.__ag_apply_i18n_dom_state === 'function') {
+                  window.__ag_apply_i18n_dom_state();
+                }
+                if (typeof window.__ag_refresh_self_ui_lang === 'function') {
+                  window.__ag_refresh_self_ui_lang();
+                }
+              }, 0);
+            }
             if (userPickedOfficialBase) {
               const curPreset = document.documentElement?.getAttribute('data-ag-preset');
               const settingsDialogOpen = Boolean(

@@ -868,7 +868,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261224-v6.4.0';
+const BASE_VERSION = '20261226-v6.5.0';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -3058,24 +3058,1064 @@ let activeConfig = {
 };
 
 function normalizeOverrideDict(rawObj) {
-  if (!rawObj || typeof rawObj !== 'object') return {};
-  const source = rawObj.exact && typeof rawObj.exact === 'object' ? rawObj.exact : rawObj;
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return {};
   const clean = {};
-  for (const [k, v] of Object.entries(source)) {
-    if (k.startsWith('_')) continue;
-    if (typeof v === 'string') {
-      clean[k] = v;
+  const mergeMap = (src) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    for (const [k, v] of Object.entries(src)) {
+      if (!k || k.startsWith('_')) continue;
+      if (typeof v === 'string' && k.length <= 4096 && v.length <= 4096) {
+        clean[k.replace(/\0/g, '')] = v.replace(/\0/g, '');
+      }
+    }
+  };
+  const RESERVED = new Set(['terms', 'byZh', 'byOfficialZh', 'zh', 'byEn', 'exact']);
+  for (const [k, v] of Object.entries(rawObj)) {
+    if (!k || k.startsWith('_') || RESERVED.has(k)) continue;
+    if (typeof v === 'string' && k.length <= 4096 && v.length <= 4096) {
+      clean[k.replace(/\0/g, '')] = v.replace(/\0/g, '');
     }
   }
+  mergeMap(rawObj.exact);
+  mergeMap(rawObj.byEn);
   return clean;
+}
+
+const MAX_CUSTOM_I18N_PACKS = 32;
+const MAX_CUSTOM_I18N_PACK_BYTES = 512 * 1024;
+const lastKnownGoodCustomI18nFiles = new Map(); // absPath -> { terms, byZh, byEn, hadRules: boolean }
+const transientEmptyCustomI18nFiles = new Set(); // absPath seen 0-byte once after having rules
+let lastOpenCustomI18nAt = 0;
+
+function getCustomI18nPacksDirSig() {
+  const packsDir = path.join(USER_DIR, 'i18n');
+  if (!fs.existsSync(packsDir)) return '0';
+  try {
+    const entries = fs
+      .readdirSync(packsDir, { withFileTypes: true })
+      .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.json') && !d.name.startsWith('.'))
+      .map((d) => d.name)
+      .sort()
+      .slice(0, MAX_CUSTOM_I18N_PACKS);
+    if (entries.length === 0) return 'empty';
+    return entries.map((name) => `${name}:${getFileMtimeSig(path.join(packsDir, name))}`).join(',');
+  } catch {
+    return 'err';
+  }
+}
+
+function createEmptyCustomI18nLayer() {
+  return {
+    terms: Object.create(null),
+    byZh: Object.create(null),
+    byEn: Object.create(null)
+  };
+}
+
+function mergeCustomI18nLayer(target, src) {
+  if (!src) return;
+  Object.assign(target.terms, src.terms);
+  Object.assign(target.byZh, src.byZh);
+  Object.assign(target.byEn, src.byEn);
+}
+
+function parseSingleCustomI18nObject(rawObj, acc) {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return;
+  const RESERVED = new Set(['terms', 'byZh', 'byOfficialZh', 'zh', 'byEn', 'exact']);
+  const copyCleanPairs = (src, dest, trimKey = true) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    for (const [k, v] of Object.entries(src)) {
+      if (!k || k.startsWith('_') || typeof v !== 'string') continue;
+      if (k.length > 4096 || v.length > 4096) continue;
+      const ck = trimKey ? k.replace(/\0/g, '').trim() : k.replace(/\0/g, '');
+      if (!ck) continue;
+      dest[ck] = v.replace(/\0/g, '');
+    }
+  };
+  // Flat top-level string entries remain 100% backwards-compatible with legacy `{"English": "中文"}`
+  for (const [k, v] of Object.entries(rawObj)) {
+    if (!k || k.startsWith('_') || RESERVED.has(k) || typeof v !== 'string') continue;
+    if (k.length > 4096 || v.length > 4096) continue;
+    const ck = k.replace(/\0/g, '').trim();
+    if (!ck) continue;
+    acc.byEn[ck] = v.replace(/\0/g, '');
+  }
+  copyCleanPairs(rawObj.exact, acc.byEn, true);
+  copyCleanPairs(rawObj.byEn, acc.byEn, true);
+  copyCleanPairs(rawObj.zh, acc.byZh, true);
+  copyCleanPairs(rawObj.byOfficialZh, acc.byZh, true);
+  copyCleanPairs(rawObj.byZh, acc.byZh, true);
+  // Preserve intentional leading/trailing spaces in `terms` keys (e.g. `{" Agent ": " AI "}`)
+  copyCleanPairs(rawObj.terms, acc.terms, false);
+}
+
+function layerHasAnyRule(layer) {
+  if (!layer) return false;
+  return (
+    Object.keys(layer.terms || {}).length > 0 ||
+    Object.keys(layer.byZh || {}).length > 0 ||
+    Object.keys(layer.byEn || {}).length > 0
+  );
+}
+
+function readCustomI18nJsonWithLkg(fullPath, displayFile, parseErrors) {
+  let rawText = '';
+  try {
+    rawText = fs.readFileSync(fullPath, 'utf8').replace(/^\uFEFF/, '');
+  } catch (err) {
+    parseErrors.push({ file: displayFile, message: String(err?.message || 'read_failed').slice(0, 140) });
+    return lastKnownGoodCustomI18nFiles.get(fullPath) || null;
+  }
+  if (!rawText.trim()) {
+    const prev = lastKnownGoodCustomI18nFiles.get(fullPath);
+    if (prev && layerHasAnyRule(prev) && !transientEmptyCustomI18nFiles.has(fullPath)) {
+      // Guard against non-atomic editor save (truncate-to-0 before write): hold LKG for 1 poll cycle
+      transientEmptyCustomI18nFiles.add(fullPath);
+      return prev;
+    }
+    transientEmptyCustomI18nFiles.delete(fullPath);
+    const emptyLayer = createEmptyCustomI18nLayer();
+    lastKnownGoodCustomI18nFiles.set(fullPath, emptyLayer);
+    return emptyLayer;
+  }
+  transientEmptyCustomI18nFiles.delete(fullPath);
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      parseErrors.push({ file: displayFile, message: 'Top-level JSON value must be an object {...}' });
+      return lastKnownGoodCustomI18nFiles.get(fullPath) || null;
+    }
+    const singleLayer = createEmptyCustomI18nLayer();
+    parseSingleCustomI18nObject(parsed, singleLayer);
+    lastKnownGoodCustomI18nFiles.set(fullPath, singleLayer);
+    return singleLayer;
+  } catch (err) {
+    parseErrors.push({ file: displayFile, message: String(err?.message || 'invalid_json').slice(0, 140) });
+    return lastKnownGoodCustomI18nFiles.get(fullPath) || null;
+  }
+}
+
+function loadStructuredUserI18nSlot() {
+  const packLayer = createEmptyCustomI18nLayer();
+  const overrideLayer = createEmptyCustomI18nLayer();
+  const packFiles = [];
+  const parseErrors = [];
+  const activePaths = new Set();
+
+  const packsDir = path.join(USER_DIR, 'i18n');
+  if (fs.existsSync(packsDir)) {
+    try {
+      const files = fs
+        .readdirSync(packsDir, { withFileTypes: true })
+        .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.json') && !d.name.startsWith('.'))
+        .map((d) => d.name)
+        .sort()
+        .slice(0, MAX_CUSTOM_I18N_PACKS);
+      for (const name of files) {
+        const fullPath = path.join(packsDir, name);
+        activePaths.add(fullPath);
+        try {
+          const st = fs.statSync(fullPath);
+          if (!st.isFile()) continue;
+          if (st.size > MAX_CUSTOM_I18N_PACK_BYTES) {
+            parseErrors.push({ file: `i18n/${name}`, message: 'File exceeds 512KB limit' });
+            continue;
+          }
+          const layer = readCustomI18nJsonWithLkg(fullPath, `i18n/${name}`, parseErrors);
+          if (layer) {
+            mergeCustomI18nLayer(packLayer, layer);
+            packFiles.push(name);
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  // Personal `user/i18n.override.json` stays strictly separated as highest-priority layer (never flattened under pack byEn!)
+  const overridePath = path.join(USER_DIR, 'i18n.override.json');
+  if (fs.existsSync(overridePath)) {
+    activePaths.add(overridePath);
+    try {
+      const st = fs.statSync(overridePath);
+      if (st.isFile()) {
+        if (st.size > MAX_CUSTOM_I18N_PACK_BYTES) {
+          parseErrors.push({ file: 'i18n.override.json', message: 'File exceeds 512KB limit' });
+        } else {
+          const layer = readCustomI18nJsonWithLkg(overridePath, 'i18n.override.json', parseErrors);
+          if (layer) {
+            mergeCustomI18nLayer(overrideLayer, layer);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // Prune deleted files from LKG cache so removed wordpacks revert immediately
+  for (const cachedPath of [...lastKnownGoodCustomI18nFiles.keys()]) {
+    if (!activePaths.has(cachedPath)) {
+      lastKnownGoodCustomI18nFiles.delete(cachedPath);
+      transientEmptyCustomI18nFiles.delete(cachedPath);
+    }
+  }
+
+  const combinedTerms = Object.assign({}, packLayer.terms, overrideLayer.terms);
+  const combinedByZh = Object.assign({}, packLayer.byZh, overrideLayer.byZh);
+  const combinedByEn = Object.assign({}, packLayer.byEn, overrideLayer.byEn);
+  const customEntryCount =
+    Object.keys(combinedTerms).length + Object.keys(combinedByZh).length + Object.keys(combinedByEn).length;
+
+  return {
+    packLayer: {
+      terms: Object.assign({}, packLayer.terms),
+      byZh: Object.assign({}, packLayer.byZh),
+      byEn: Object.assign({}, packLayer.byEn)
+    },
+    overrideLayer: {
+      terms: Object.assign({}, overrideLayer.terms),
+      byZh: Object.assign({}, overrideLayer.byZh),
+      byEn: Object.assign({}, overrideLayer.byEn)
+    },
+    terms: combinedTerms,
+    byZh: combinedByZh,
+    byEn: combinedByEn,
+    packFiles,
+    parseErrors,
+    customEntryCount
+  };
+}
+
+function normalizeI18nPolishValue(rawVal) {
+  if (typeof rawVal === 'boolean') return rawVal;
+  if (rawVal === undefined || rawVal === null) return true;
+  const s = String(rawVal).trim().toLowerCase();
+  if (s === 'false' || s === '0' || s === 'off' || s === 'no') return false;
+  return true;
 }
 
 const HOST_CONFIG_PATH = path.join(os.homedir(), '.gemini', 'config', 'config.json');
 let cachedHostCfgFileSig = '';
 let cachedHostThemeMode = null;
 
+// ============================================================================
+// 2.2b v6.5 L2 User & Third-Party Sub-Theme Slot (`user/themes/*.json[c]` + `<id>.css`)
+// ============================================================================
+const MAX_USER_THEMES = 32;
+const MAX_USER_THEME_JSON_BYTES = 128 * 1024;
+const MAX_USER_THEME_CSS_BYTES = 128 * 1024;
+const MAX_USER_WALLPAPER_SVG_BYTES = 512 * 1024;
+const MAX_USER_WALLPAPER_RASTER_BYTES = 2 * 1024 * 1024;
+const MAX_USER_WALLPAPER_TOTAL_BYTES = 6 * 1024 * 1024;
+
+const RESERVED_BUILTIN_THEME_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'tostring',
+  'valueof',
+  'hasownproperty',
+  'native',
+  'stock',
+  'original',
+  'default',
+  'default light',
+  'default dark',
+  '原版配色',
+  'morandi',
+  'absolutely',
+  'absolutely!',
+  'absolutely！',
+  'claude-orange',
+  'meadow',
+  'qoder',
+  'qoder-light',
+  'grass-green',
+  '草墨石砚',
+  '清野草绿',
+  'high-contrast',
+  'claude-desktop-purewhite',
+  'claude-desktop-official',
+  'claudedesktop 净白',
+  'vintage-deep',
+  'absoulutely-chuanban',
+  '复古深色',
+  'chuanban-warm-white',
+  '莫兰迪矿灰',
+  '莫兰迪宣纸矿灰',
+  '素绢浅雾',
+  '敦煌古壁',
+  '暖岩矿彩',
+  'onyx',
+  'deep-slate',
+  'claude-warm',
+  'warm-night',
+  'warm-paper-night',
+  'claude-night',
+  '暖炭',
+  'forest-night',
+  'qoder-dark',
+  'forest-dark',
+  '幽林深色',
+  '深海石青',
+  '暖纸深色',
+  'chuanban-morandi-light',
+  'chuanban-absolutely-light',
+  'chuanban-silk-mist-light',
+  'chuanban-claude-purewhite-light',
+  'chuanban-dunhuang-fresco-light',
+  'chuanban-vintage-deep-light',
+  'chuanban-meadow-light',
+  'chuanban-onyx-slate-dark',
+  'chuanban-onyx-dark',
+  'chuanban-warm-parchment-dark',
+  'chuanban-claude-warm-dark',
+  'chuanban-forest-night-dark'
+]);
+
+const ALLOWED_USER_THEME_SYNTAX_KEYS = [
+  'comment',
+  'punctuation',
+  'property',
+  'deleted',
+  'inserted',
+  'tag',
+  'constant',
+  'number',
+  'string',
+  'attrName',
+  'builtin',
+  'operator',
+  'variable',
+  'attrValue',
+  'keyword',
+  'function',
+  'className',
+  'regex'
+];
+
+const lastKnownGoodUserThemeFiles = new Map(); // absJsonPath -> normalizedThemeObj | null
+const transientEmptyUserThemeFiles = new Set(); // absJsonPath seen 0-byte once after valid LKG
+let knownUserLightThemeIdMap = new Map(); // lowerId -> canonicalId
+let knownUserDarkThemeIdMap = new Map(); // lowerId -> canonicalId
+let lastOpenUserThemesDirAt = 0;
+
+function stripJsoncToJson(rawSrc) {
+  const src = String(rawSrc || '');
+  const len = src.length;
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < len; i++) {
+    const ch = src[i];
+    if (inStr) {
+      out += ch;
+      if (esc) {
+        esc = false;
+      } else if (ch === '\\') {
+        esc = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && i + 1 < len) {
+      const nxt = src[i + 1];
+      if (nxt === '/') {
+        i += 2;
+        while (i < len && src[i] !== '\n' && src[i] !== '\r') i++;
+        if (i < len) out += src[i];
+        continue;
+      }
+      if (nxt === '*') {
+        i += 2;
+        let closed = false;
+        while (i < len) {
+          if (src[i] === '*' && i + 1 < len && src[i + 1] === '/') {
+            i += 1;
+            closed = true;
+            break;
+          }
+          if (src[i] === '\n' || src[i] === '\r') out += src[i];
+          i++;
+        }
+        if (!closed) {
+          throw new SyntaxError('Unclosed /* block comment in JSONC');
+        }
+        continue;
+      }
+    }
+    out += ch;
+  }
+
+  // Second pass: strip trailing commas outside strings while preserving newlines
+  let finalOut = '';
+  inStr = false;
+  esc = false;
+  for (let i = 0; i < out.length; i++) {
+    const ch = out[i];
+    if (inStr) {
+      finalOut += ch;
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      finalOut += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < out.length && (out[j] === ' ' || out[j] === '\t' || out[j] === '\r' || out[j] === '\n')) {
+        j++;
+      }
+      if (j < out.length && (out[j] === '}' || out[j] === ']')) {
+        continue;
+      }
+    }
+    finalOut += ch;
+  }
+  return finalOut;
+}
+
+function normalizeOpaqueHex6(val) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+  }
+  return null;
+}
+
+function normalizeSafeCssColorToken(val) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s || s.length > 96) return null;
+  if (/[;{}<>\\\r\n]|\/\*|\*\/|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
+  if (/^#[0-9a-fA-F]{3,4}$/.test(s)) {
+    return (
+      '#' +
+      s
+        .slice(1)
+        .split('')
+        .map((c) => c + c)
+        .join('')
+        .toUpperCase()
+    );
+  }
+  if (/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) return s.toUpperCase();
+  if (/^rgba?\(\s*[\d.%\s,/]+\)$/i.test(s)) return s;
+  if (/^hsla?\(\s*[\d.deg%\s,/]+\)$/i.test(s)) return s;
+  if (/^transparent$/i.test(s)) return 'transparent';
+  return null;
+}
+
+function normalizeSafeCssShadowToken(val) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s || s.length > 180) return null;
+  if (/[;{}<>\\\r\n]|\/\*|\*\/|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
+  return s;
+}
+
+function sanitizeScopedThemeCss(rawCss) {
+  if (typeof rawCss !== 'string' || !rawCss.trim()) return '';
+  let cleaned = rawCss
+    .replace(/^\uFEFF/, '')
+    .replace(/<\/style/gi, '<\\/style')
+    .replace(
+      /\/\*[\s\S]*?\*\/|@import\b[^;\r\n]*;?|url\(\s*(['"]?)(?!\s*data:image\/)[^)'"]*\1\s*\)/gi,
+      (m) => (m.startsWith('/*') ? m : m.slice(0, 3).toLowerCase() === 'url' ? 'none' : '')
+    );
+  // Close any trailing unclosed block comment
+  const lastOpen = cleaned.lastIndexOf('/*');
+  if (lastOpen !== -1 && cleaned.indexOf('*/', lastOpen + 2) === -1) {
+    cleaned += ' */';
+  }
+  return cleaned;
+}
+
+function mixHex6Srgb(hexA, pctA, hexB) {
+  const a = normalizeOpaqueHex6(hexA) || '#000000';
+  const b = normalizeOpaqueHex6(hexB) || '#FFFFFF';
+  const ar = parseInt(a.slice(1, 3), 16);
+  const ag = parseInt(a.slice(3, 5), 16);
+  const ab = parseInt(a.slice(5, 7), 16);
+  const br = parseInt(b.slice(1, 3), 16);
+  const bg = parseInt(b.slice(3, 5), 16);
+  const bb = parseInt(b.slice(5, 7), 16);
+  const t = Math.max(0, Math.min(100, Number(pctA) || 0)) / 100;
+  const h2 = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return ('#' + h2(ar * t + br * (1 - t)) + h2(ag * t + bg * (1 - t)) + h2(ab * t + bb * (1 - t))).toUpperCase();
+}
+
+function hex6WithAlpha(hex6, alpha01) {
+  const h = normalizeOpaqueHex6(hex6) || '#000000';
+  const aByte = Math.max(0, Math.min(255, Math.round(alpha01 * 255)))
+    .toString(16)
+    .padStart(2, '0')
+    .toUpperCase();
+  return `${h}${aByte}`;
+}
+
+function hex6RelLuminance(hex6) {
+  const h = normalizeOpaqueHex6(hex6) || '#000000';
+  const chan = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)].map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+}
+
+function pickHighContrastFgForBg(bgHex6) {
+  const lumBg = hex6RelLuminance(bgHex6);
+  const contrastWhite = (1.0 + 0.05) / (lumBg + 0.05);
+  const lumDark = hex6RelLuminance('#141618');
+  const contrastDark = (lumBg + 0.05) / (lumDark + 0.05);
+  return contrastWhite >= contrastDark ? '#FFFFFF' : '#141618';
+}
+
+function getUserThemesDirSig() {
+  const themesDir = path.join(USER_DIR, 'themes');
+  if (!fs.existsSync(themesDir)) return '0';
+  try {
+    const walkSig = (dir, prefix = '', depth = 0) => {
+      if (depth > 2) return '';
+      const entries = fs
+        .readdirSync(dir, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      const parts = [];
+      for (const ent of entries) {
+        if (ent.name.startsWith('.') || ent.name.startsWith('_')) continue;
+        const full = path.join(dir, ent.name);
+        const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+        if (ent.isDirectory() && depth < 2) {
+          parts.push(`d:${rel}[${walkSig(full, rel, depth + 1)}]`);
+        } else if ((ent.isFile() || ent.isSymbolicLink()) && /\.(json|jsonc|css|svg|webp|png|jpe?g)$/i.test(ent.name)) {
+          parts.push(`${rel}:${getFileMtimeSig(full)}`);
+        }
+      }
+      return parts.join(',');
+    };
+    return walkSig(themesDir) || 'empty';
+  } catch {
+    return 'err';
+  }
+}
+
+function resolveUserThemeWallpaperAsset(themesRealDir, themeId, surfaceKey, rawWp, parseErrors, displayFile, wpState) {
+  if (!rawWp || typeof rawWp !== 'object' || typeof rawWp.src !== 'string') return null;
+  const relSrc = rawWp.src.trim();
+  if (!relSrc || /^https?:|^data:|^file:/i.test(relSrc) || path.isAbsolute(relSrc)) {
+    parseErrors.push({ file: displayFile, message: `wallpapers.${surfaceKey}.src must be a relative path inside user/themes/` });
+    return null;
+  }
+  const ext = path.extname(relSrc).toLowerCase();
+  const mimeMap = {
+    '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg'
+  };
+  const mime = mimeMap[ext];
+  if (!mime) {
+    parseErrors.push({ file: displayFile, message: `Unsupported wallpaper format "${ext}" (use .svg, .webp, .png, .jpg)` });
+    return null;
+  }
+  try {
+    const candidatePath = path.resolve(themesRealDir, relSrc);
+    if (!fs.existsSync(candidatePath)) {
+      parseErrors.push({ file: displayFile, message: `Wallpaper file not found: ${relSrc}` });
+      return null;
+    }
+    const realTarget = fs.realpathSync(candidatePath);
+    const relCheck = path.relative(themesRealDir, realTarget);
+    if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+      parseErrors.push({ file: displayFile, message: `Wallpaper path escapes user/themes/: ${relSrc}` });
+      return null;
+    }
+    const st = fs.statSync(realTarget);
+    if (!st.isFile()) return null;
+    const maxBytes = ext === '.svg' ? MAX_USER_WALLPAPER_SVG_BYTES : MAX_USER_WALLPAPER_RASTER_BYTES;
+    if (st.size > maxBytes) {
+      parseErrors.push({
+        file: displayFile,
+        message: `Wallpaper ${relSrc} exceeds ${ext === '.svg' ? '512KB' : '2MB'} limit`
+      });
+      return null;
+    }
+    if (wpState.totalBytes + st.size > MAX_USER_WALLPAPER_TOTAL_BYTES) {
+      parseErrors.push({ file: displayFile, message: `Skipped wallpaper ${relSrc} (total user wallpaper budget > 6MB)` });
+      return null;
+    }
+    const buf = fs.readFileSync(realTarget);
+    if (ext === '.svg') {
+      const svgText = buf.toString('utf8');
+      if (/<script\b|<!DOCTYPE\b|<!ENTITY\b|javascript:/i.test(svgText) || !/<svg\b/i.test(svgText)) {
+        parseErrors.push({ file: displayFile, message: `Rejected unsafe or malformed SVG wallpaper: ${relSrc}` });
+        return null;
+      }
+    }
+    wpState.totalBytes += st.size;
+    const namespacedKey = `user:${themeId}:${relCheck.replace(/\\/g, '/')}`;
+    const dataUri = `data:${mime};base64,${buf.toString('base64')}`;
+    const digest = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
+    if (!wpState.wallpaperDataUris[namespacedKey]) {
+      wpState.wallpaperDataUris[namespacedKey] = dataUri;
+      wpState.wallpaperDigests[namespacedKey] = digest;
+    }
+    const rawOpacity = Number(rawWp.opacity);
+    const opacity = Number.isFinite(rawOpacity) && rawOpacity > 0 && rawOpacity <= 1 ? rawOpacity : 1;
+    const rendering = rawWp.rendering === 'pixelated' ? 'pixelated' : 'auto';
+    return { src: namespacedKey, opacity, rendering, _dataUri: dataUri, _digest: digest, _bytes: st.size };
+  } catch (err) {
+    parseErrors.push({ file: displayFile, message: `Wallpaper error (${relSrc}): ${String(err?.message || err).slice(0, 100)}` });
+    return null;
+  }
+}
+
+function readCompanionUserThemeCss(themesRealDir, stem, themeId, parseErrors) {
+  const candidates = [
+    { name: `${stem}.css`, full: path.join(themesRealDir, `${stem}.css`) },
+    ...(themeId !== stem ? [{ name: `${themeId}.css`, full: path.join(themesRealDir, `${themeId}.css`) }] : [])
+  ];
+  for (const cand of candidates) {
+    try {
+      if (!fs.existsSync(cand.full)) continue;
+      const realCss = fs.realpathSync(cand.full);
+      const relCheck = path.relative(themesRealDir, realCss);
+      if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue;
+      const st = fs.statSync(realCss);
+      if (!st.isFile()) continue;
+      if (st.size > MAX_USER_THEME_CSS_BYTES) {
+        parseErrors.push({ file: `themes/${cand.name}`, message: 'Companion CSS exceeds 128KB limit' });
+        return '';
+      }
+      return sanitizeScopedThemeCss(fs.readFileSync(realCss, 'utf8'));
+    } catch (err) {
+      parseErrors.push({ file: `themes/${cand.name}`, message: String(err?.message || 'css_read_failed').slice(0, 120) });
+    }
+  }
+  return '';
+}
+
+function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, themesRealDir, seenIds, parseErrors, wpState) {
+  const restoreLkgIfUnique = () => {
+    const rec = lastKnownGoodUserThemeFiles.get(fullJsonPath);
+    if (!rec || !rec.themeObj) return null;
+    if (seenIds.has(rec.themeObj.id)) {
+      parseErrors.push({
+        file: displayFile,
+        message: `Duplicate theme id "${rec.themeObj.id}" (LKG skipped)`
+      });
+      return null;
+    }
+    seenIds.add(rec.themeObj.id);
+    if (Array.isArray(rec.wallpaperEntries)) {
+      for (const [k, uri, dig, byteLen] of rec.wallpaperEntries) {
+        if (!wpState.wallpaperDataUris[k] && wpState.totalBytes + byteLen <= MAX_USER_WALLPAPER_TOTAL_BYTES) {
+          wpState.totalBytes += byteLen;
+          wpState.wallpaperDataUris[k] = uri;
+          wpState.wallpaperDigests[k] = dig;
+        }
+      }
+    }
+    return rec.themeObj;
+  };
+
+  let rawText = '';
+  try {
+    rawText = fs.readFileSync(fullJsonPath, 'utf8').replace(/^\uFEFF/, '');
+  } catch (err) {
+    parseErrors.push({ file: displayFile, message: String(err?.message || 'read_failed').slice(0, 140) });
+    return restoreLkgIfUnique();
+  }
+
+  if (!rawText.trim()) {
+    const prev = lastKnownGoodUserThemeFiles.get(fullJsonPath);
+    if (prev && prev.themeObj && !transientEmptyUserThemeFiles.has(fullJsonPath)) {
+      transientEmptyUserThemeFiles.add(fullJsonPath);
+      return restoreLkgIfUnique();
+    }
+    transientEmptyUserThemeFiles.delete(fullJsonPath);
+    lastKnownGoodUserThemeFiles.delete(fullJsonPath);
+    return null;
+  }
+  transientEmptyUserThemeFiles.delete(fullJsonPath);
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(stripJsoncToJson(rawText));
+  } catch (err) {
+    parseErrors.push({ file: displayFile, message: String(err?.message || 'invalid_jsonc').slice(0, 140) });
+    return restoreLkgIfUnique();
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    parseErrors.push({ file: displayFile, message: 'Theme root must be a JSON object {...}' });
+    return restoreLkgIfUnique();
+  }
+
+  const fallbackStemId = stem
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  const rawId = typeof parsed.id === 'string' && parsed.id.trim() ? parsed.id.trim().toLowerCase() : fallbackStemId;
+  if (!rawId || !/^[a-z0-9][a-z0-9-_]{1,63}$/.test(rawId)) {
+    parseErrors.push({
+      file: displayFile,
+      message: `Invalid theme "id" (${JSON.stringify(rawId)}): use 2-64 lowercase [a-z0-9-_]`
+    });
+    return restoreLkgIfUnique();
+  }
+  if (RESERVED_BUILTIN_THEME_KEYS.has(rawId)) {
+    parseErrors.push({
+      file: displayFile,
+      message: `"${rawId}" is a reserved built-in preset ID; rename to e.g. "custom-${rawId}"`
+    });
+    return null;
+  }
+  if (seenIds.has(rawId)) {
+    parseErrors.push({ file: displayFile, message: `Duplicate theme id "${rawId}" (ignored duplicate file)` });
+    return null;
+  }
+
+  const mode = String(parsed.mode || 'dark').trim().toLowerCase() === 'light' ? 'light' : 'dark';
+  const isDark = mode === 'dark';
+  const rawSeeds = parsed.seeds && typeof parsed.seeds === 'object' ? parsed.seeds : {};
+
+  const bg = normalizeOpaqueHex6(rawSeeds.background);
+  const fg = normalizeOpaqueHex6(rawSeeds.foreground);
+  const primary = normalizeOpaqueHex6(rawSeeds.primary);
+  if (!bg || !fg || !primary) {
+    parseErrors.push({
+      file: displayFile,
+      message: 'Missing or invalid core hex seeds ("seeds.background", "seeds.foreground", "seeds.primary" must be #RGB or #RRGGBB)'
+    });
+    return restoreLkgIfUnique();
+  }
+
+  const primaryFg = normalizeOpaqueHex6(rawSeeds.primaryForeground) || pickHighContrastFgForBg(primary);
+  const codeFg = normalizeOpaqueHex6(rawSeeds.codeForeground) || mixHex6Srgb(fg, 92, bg);
+
+  const autoCard = isDark ? mixHex6Srgb('#FFFFFF', 4.5, bg) : mixHex6Srgb('#FFFFFF', 72, bg);
+  const autoCardStrong = isDark ? mixHex6Srgb('#FFFFFF', 6.8, bg) : '#FFFFFF';
+  const autoSidebar = isDark ? mixHex6Srgb('#000000', 32, bg) : mixHex6Srgb(fg, 6.5, bg);
+  const autoSidebarStrong = isDark ? mixHex6Srgb('#000000', 45, bg) : mixHex6Srgb(fg, 10.5, bg);
+
+  const seeds = {
+    background: bg,
+    foreground: fg,
+    primary,
+    primaryForeground: primaryFg,
+    codeForeground: codeFg,
+    sidebar: normalizeSafeCssColorToken(rawSeeds.sidebar) || autoSidebar,
+    card: normalizeSafeCssColorToken(rawSeeds.card) || autoCard,
+    homeGlow: normalizeSafeCssColorToken(rawSeeds.homeGlow) || '#00000000',
+    border: normalizeSafeCssColorToken(rawSeeds.border) || hex6WithAlpha(fg, isDark ? 0.14 : 0.13),
+    cardBorder: normalizeSafeCssColorToken(rawSeeds.cardBorder) || hex6WithAlpha(fg, isDark ? 0.15 : 0.14),
+    link: normalizeSafeCssColorToken(rawSeeds.link) || primary,
+    success: normalizeSafeCssColorToken(rawSeeds.success) || (isDark ? '#4CC38A' : '#1A7F37'),
+    warning: normalizeSafeCssColorToken(rawSeeds.warning) || (isDark ? '#E5A93C' : '#B45309'),
+    error: normalizeSafeCssColorToken(rawSeeds.error) || (isDark ? '#F85149' : '#CF222E'),
+    sidebarStrong: normalizeSafeCssColorToken(rawSeeds.sidebarStrong) || normalizeSafeCssColorToken(rawSeeds.sidebar) || autoSidebarStrong,
+    cardStrong: normalizeSafeCssColorToken(rawSeeds.cardStrong) || normalizeSafeCssColorToken(rawSeeds.card) || autoCardStrong,
+    borderStrong: normalizeSafeCssColorToken(rawSeeds.borderStrong) || hex6WithAlpha(fg, 0.24),
+    cardBorderStrong: normalizeSafeCssColorToken(rawSeeds.cardBorderStrong) || hex6WithAlpha(fg, 0.25)
+  };
+
+  const syntax = {};
+  if (parsed.syntax && typeof parsed.syntax === 'object') {
+    for (const sk of ALLOWED_USER_THEME_SYNTAX_KEYS) {
+      const sv = normalizeSafeCssColorToken(parsed.syntax[sk]);
+      if (sv) syntax[sk] = sv;
+    }
+  }
+
+  const rawExt = parsed.x_chuanban && typeof parsed.x_chuanban === 'object' ? parsed.x_chuanban : {};
+  const label = typeof parsed.label === 'string' && parsed.label.trim() ? parsed.label.trim().slice(0, 64) : rawId;
+  const zhLabel =
+    typeof rawExt.zhLabel === 'string' && rawExt.zhLabel.trim() ? rawExt.zhLabel.trim().slice(0, 64) : label;
+  const enLabel =
+    typeof rawExt.enLabel === 'string' && rawExt.enLabel.trim() ? rawExt.enLabel.trim().slice(0, 64) : label;
+
+  const rawProse = String(rawExt.typography?.proseMode || rawExt.proseMode || '').trim().toLowerCase();
+  const proseMode =
+    rawProse === 'native-sans' || rawProse === 'clean-sans' || rawProse === 'sans'
+      ? 'native-sans'
+      : 'editorial-serif';
+
+  const cleanComposer = {};
+  if (rawExt.composer && typeof rawExt.composer === 'object') {
+    for (const ck of [
+      'trayBg',
+      'trayDivider',
+      'cardBg',
+      'sealBorder',
+      'sealHoverBorder',
+      'sealFocusBorder',
+      'sendBtnBg',
+      'sendBtnHoverBg'
+    ]) {
+      const cv = normalizeSafeCssColorToken(rawExt.composer[ck]);
+      if (cv) cleanComposer[ck] = cv;
+    }
+    const sh = normalizeSafeCssShadowToken(rawExt.composer.sealFocusShadow);
+    if (sh) cleanComposer.sealFocusShadow = sh;
+  }
+
+  const cleanOnyxOverrides = {};
+  if (rawExt.onyxExactOverrides && typeof rawExt.onyxExactOverrides === 'object') {
+    for (const ok of [
+      'onyxFrame',
+      'onyxWell',
+      'onyxRaised',
+      'onyxSelected',
+      'onyxKey',
+      'sidebarSecondary',
+      'sidebarMuted',
+      'glass'
+    ]) {
+      const ov = normalizeSafeCssColorToken(rawExt.onyxExactOverrides[ok]);
+      if (ov) cleanOnyxOverrides[ok] = ov;
+    }
+  }
+
+  const wallpapers = {};
+  const lkgWallpaperEntries = [];
+  if (parsed.wallpapers && typeof parsed.wallpapers === 'object') {
+    // Only load `wallpapers.chat` (mounted by `01-theme-bridge.js`); skip `wallpapers.home` to prevent unused base64 bloat (`Opus D4`),
+    // while still validating `wallpapers.home.src` confinement if specified!
+    if (parsed.wallpapers.home && typeof parsed.wallpapers.home.src === 'string') {
+      const hSrc = parsed.wallpapers.home.src.trim();
+      if (hSrc && (/^https?:|^data:|^file:/i.test(hSrc) || path.isAbsolute(hSrc) || hSrc.split(/[\\/]/).includes('..'))) {
+        parseErrors.push({ file: displayFile, message: `Wallpaper path escapes user/themes/: ${hSrc}` });
+      }
+    }
+    if (parsed.wallpapers.chat) {
+      const resolvedWp = resolveUserThemeWallpaperAsset(
+        themesRealDir,
+        rawId,
+        'chat',
+        parsed.wallpapers.chat,
+        parseErrors,
+        displayFile,
+        wpState
+      );
+      if (resolvedWp) {
+        wallpapers.chat = { src: resolvedWp.src, opacity: resolvedWp.opacity, rendering: resolvedWp.rendering };
+        lkgWallpaperEntries.push([resolvedWp.src, resolvedWp._dataUri, resolvedWp._digest, resolvedWp._bytes]);
+      }
+    }
+  }
+
+  const inlineCss =
+    typeof rawExt.customCss === 'string' && rawExt.customCss.trim()
+      ? sanitizeScopedThemeCss(rawExt.customCss).slice(0, MAX_USER_THEME_CSS_BYTES)
+      : '';
+  const fileCss = readCompanionUserThemeCss(themesRealDir, stem, rawId, parseErrors);
+  const combinedScopedCss = [inlineCss, fileCss].filter(Boolean).join('\n');
+
+  const themeObj = {
+    id: rawId,
+    label,
+    mode,
+    isUserTheme: true,
+    seeds,
+    syntax,
+    ...(Object.keys(wallpapers).length > 0 ? { wallpapers } : {}),
+    ...(combinedScopedCss ? { scopedCss: combinedScopedCss } : {}),
+    x_chuanban: {
+      legacyPresetId: rawId,
+      zhLabel,
+      enLabel,
+      typography: { proseMode },
+      renderHints: {
+        disableBackdropBlur: Boolean(rawExt.renderHints?.disableBackdropBlur),
+        zeroInkBleedWin32: Boolean(rawExt.renderHints?.zeroInkBleedWin32)
+      },
+      ...(Object.keys(cleanComposer).length > 0 ? { composer: cleanComposer } : {}),
+      ...(Object.keys(cleanOnyxOverrides).length > 0 ? { onyxExactOverrides: cleanOnyxOverrides } : {})
+    }
+  };
+
+  seenIds.add(rawId);
+  lastKnownGoodUserThemeFiles.set(fullJsonPath, { themeObj, wallpaperEntries: lkgWallpaperEntries });
+  return themeObj;
+}
+
+const DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC = `// ============================================================================
+// 船板 v6.5 后台自定义/第三方子主题配置槽模板 (100% 兼容官方 /theme JSONC 格式)
+// Chuanban v6.5 Backend Custom Sub-Theme Config Slot (Official /theme JSONC compatible)
+//
+// 使用方式（或直接将本文件拖给 AI Vibe Coding 一句话生成）：
+//   1. 将本文件复制并重命名为不带开头下划线 "_" 的文件名（例如 "my-paper-light.jsonc"）；
+//      （以 "_" 开头的文件仅作说明模板，平时隐藏不占界面。）
+//   2. 保存后约 1 秒自动热生效！此时打开「设置 → 外观」，会自动浮现「自定义主题」下拉栏供你一键点选；
+//      （亦可在 user/config.json 中修改 "preset" / "darkPreset"，或由插件调用 ctx.setLightPreset / ctx.setDarkPreset。）
+//   3. 随时点击外观设置顶排任意经典图标，或下拉栏切回「未启用」，即可一键切回船板主主题。
+//   4. 可选 L2 同名附加样式：在同目录放入同名 "my-paper-light.css"，仅在该主题激活时自动挂载，
+//      切回其他主题或官方原版时 100% 零残留自动卸载。
+// ============================================================================
+{
+  "id": "my-sample-light",
+  "label": "My Sample Light",
+  "mode": "light", // "light" 或 "dark"
+  "seeds": {
+    // 最少只需填这 3 个核心色！船板引擎会自动推导侧栏凹陷层、浮动卡片、火漆输入框与配额卡全套配色：
+    "background": "#F7F6F2",
+    "foreground": "#1F2328",
+    "primary": "#3B6E8C"
+    // 可选官方扩展种子色（不填则自动数学推导）：
+    // "sidebar": "#ECEAE3",
+    // "card": "#FFFFFF",
+    // "border": "#1F232822",
+    // "cardBorder": "#1F232824",
+    // "link": "#2F6585",
+    // "success": "#1A7F37",
+    // "warning": "#B45309",
+    // "error": "#CF222E"
+  },
+  "syntax": {
+    // 可选 18 项代码语法高亮色 (comment, keyword, string, function 等)
+  },
+  "x_chuanban": {
+    // 可选船板增强项（官方 /theme 原生插件会安全忽略此块，同一份文件可双生态通用）：
+    "zhLabel": "我的示例浅色",
+    "enLabel": "My Sample Light",
+    "typography": {
+      "proseMode": "editorial-serif" // "editorial-serif" (衬线阅读体) 或 "native-sans" (现代无衬线体)
+    }
+  }
+}
+`;
+
+let userThemesScaffoldSeeded = false;
+
+function ensureUserThemesSlotScaffoldOnce() {
+  if (userThemesScaffoldSeeded || SAFE_MODE || RUN_ONCE) return;
+  userThemesScaffoldSeeded = true;
+  try {
+    if (!fs.existsSync(USER_DIR)) return;
+    const themesDir = path.join(USER_DIR, 'themes');
+    const assetsDir = path.join(themesDir, 'assets');
+    const templatePath = path.join(themesDir, '_template.jsonc');
+    fs.mkdirSync(themesDir, { recursive: true });
+    fs.mkdirSync(assetsDir, { recursive: true });
+    if (!fs.existsSync(templatePath)) {
+      const tmpPath = `${templatePath}.tmp-${process.pid}-init`;
+      atomicWriteTextFileSync(tmpPath, templatePath, DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC);
+    }
+  } catch {}
+}
+
+function loadUserThemesSlot() {
+  ensureUserThemesSlotScaffoldOnce();
+  const themes = [];
+  const parseErrors = [];
+  const wpState = { totalBytes: 0, wallpaperDataUris: {}, wallpaperDigests: {} };
+  const activeJsonPaths = new Set();
+  const seenIds = new Set();
+  const nextLightMap = new Map();
+  const nextDarkMap = new Map();
+
+  const themesDir = path.join(USER_DIR, 'themes');
+  if (!SAFE_MODE && fs.existsSync(themesDir)) {
+    try {
+      const themesRealDir = fs.realpathSync(themesDir);
+      const files = fs
+        .readdirSync(themesRealDir, { withFileTypes: true })
+        .filter(
+          (e) =>
+            (e.isFile() || e.isSymbolicLink()) &&
+            !e.name.startsWith('.') &&
+            !e.name.startsWith('_') &&
+            /\.jsonc?$/i.test(e.name)
+        )
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        .slice(0, 128);
+
+      for (const ent of files) {
+        if (themes.length >= MAX_USER_THEMES) break;
+        const candidatePath = path.join(themesRealDir, ent.name);
+        try {
+          const fullPath = fs.realpathSync(candidatePath);
+          const relJson = path.relative(themesRealDir, fullPath);
+          if (!relJson || relJson.startsWith('..') || path.isAbsolute(relJson)) {
+            parseErrors.push({
+              file: `themes/${ent.name}`,
+              message: 'Symlinked theme JSON escapes user/themes/ directory'
+            });
+            continue;
+          }
+          const st = fs.statSync(fullPath);
+          if (!st.isFile()) continue;
+          if (st.size > MAX_USER_THEME_JSON_BYTES) {
+            parseErrors.push({
+              file: `themes/${ent.name}`,
+              message: 'Theme JSON exceeds 128KB limit'
+            });
+            continue;
+          }
+          activeJsonPaths.add(fullPath);
+          const stem = ent.name.replace(/\.jsonc?$/i, '');
+          const loadedTheme = parseAndDeriveSingleUserThemeFile(
+            fullPath,
+            stem,
+            `themes/${ent.name}`,
+            themesRealDir,
+            seenIds,
+            parseErrors,
+            wpState
+          );
+          if (loadedTheme) {
+            themes.push(loadedTheme);
+            if (loadedTheme.mode === 'light') {
+              nextLightMap.set(loadedTheme.id.toLowerCase(), loadedTheme.id);
+            } else {
+              nextDarkMap.set(loadedTheme.id.toLowerCase(), loadedTheme.id);
+            }
+          }
+        } catch (err) {
+          parseErrors.push({
+            file: `themes/${ent.name}`,
+            message: String(err?.message || 'theme_load_failed').slice(0, 140)
+          });
+        }
+      }
+    } catch {}
+  }
+
+  for (const cachedPath of [...lastKnownGoodUserThemeFiles.keys()]) {
+    if (!activeJsonPaths.has(cachedPath)) {
+      lastKnownGoodUserThemeFiles.delete(cachedPath);
+      transientEmptyUserThemeFiles.delete(cachedPath);
+    }
+  }
+
+  knownUserLightThemeIdMap = nextLightMap;
+  knownUserDarkThemeIdMap = nextDarkMap;
+
+  return {
+    themes,
+    wallpaperDataUris: wpState.wallpaperDataUris,
+    wallpaperDigests: wpState.wallpaperDigests,
+    parseErrors,
+    count: themes.length
+  };
+}
+
 function isValidDarkPresetName(val) {
-  return val === 'claude-warm' || val === 'onyx' || val === 'forest-night';
+  const s = String(val || '').trim().toLowerCase();
+  return s === 'claude-warm' || s === 'onyx' || s === 'forest-night' || knownUserDarkThemeIdMap.has(s);
 }
 
 function normalizeDarkPresetValue(rawVal) {
@@ -3085,6 +4125,9 @@ function normalizeDarkPresetValue(rawVal) {
   }
   if (s === 'forest-night' || s === 'qoder-dark' || s === 'forest-dark' || s === '幽林深色') {
     return 'forest-night';
+  }
+  if (knownUserDarkThemeIdMap.has(s)) {
+    return knownUserDarkThemeIdMap.get(s);
   }
   return 'onyx';
 }
@@ -3105,11 +4148,19 @@ function normalizeLightPresetValue(rawVal) {
   ) {
     return 'meadow';
   }
-  if (s === 'claude-desktop-purewhite' || s === 'claude-desktop-official' || s === 'claudedesktop 净白') {
+  if (
+    s === 'claude-desktop-purewhite' ||
+    s === 'claude-desktop-official' ||
+    s === 'claudedesktop 净白' ||
+    s === '素绢浅雾'
+  ) {
     return 'claude-desktop-purewhite';
   }
-  if (s === 'vintage-deep' || s === 'absoulutely-chuanban' || s === '复古深色') {
+  if (s === 'vintage-deep' || s === 'absoulutely-chuanban' || s === '复古深色' || s === '敦煌古壁') {
     return 'vintage-deep';
+  }
+  if (knownUserLightThemeIdMap.has(s)) {
+    return knownUserLightThemeIdMap.get(s);
   }
   return 'morandi';
 }
@@ -3395,6 +4446,74 @@ function persistUiLangToUserConfig(rawUiLang, skipNewDocSync = false) {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     } catch {}
     logDaemonEvent(`persistUiLang error: ${err?.message || err}`);
+    return false;
+  }
+}
+
+function broadcastI18nPolishToTargets(rawEnabled, excludeTargetId = null) {
+  if (!activeConfig.enabled) return;
+  const wantEnabled = normalizeI18nPolishValue(rawEnabled);
+  activeConfig.i18nPolish = wantEnabled;
+  const expr = `window.__ag_set_i18n_polish_fn && window.__ag_set_i18n_polish_fn(${JSON.stringify(wantEnabled)}, false)`;
+  const tasks = [];
+  for (const [id, entry] of attachedTargets.entries()) {
+    if (!entry?.hostConfirmed) continue;
+    if (entry.updateNewDocScript) {
+      tasks.push(entry.updateNewDocScript().catch(() => {}));
+    }
+    if (!excludeTargetId || id !== excludeTargetId) {
+      if (entry.send) {
+        tasks.push(entry.send('Runtime.evaluate', { expression: expr, returnByValue: false }).catch(() => {}));
+      }
+    }
+  }
+  if (tasks.length > 0) {
+    void Promise.allSettled(tasks);
+  }
+}
+
+function persistI18nPolishToUserConfig(rawEnabled, skipNewDocSync = false) {
+  if (SAFE_MODE) return false;
+  const wantEnabled = normalizeI18nPolishValue(rawEnabled);
+  const cfgPath = path.join(USER_DIR, 'config.json');
+  const tmpPath = `${cfgPath}.tmp-${process.pid}-ip-${++cfgWriteSeq}`;
+  try {
+    fs.mkdirSync(USER_DIR, { recursive: true });
+    let currentObj = {};
+    if (fs.existsSync(cfgPath)) {
+      let parsed = null;
+      try {
+        const rawText = fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '');
+        parsed = JSON.parse(rawText);
+      } catch (parseErr) {
+        logDaemonEvent(`persistI18nPolish skipped: user/config.json unreadable (${parseErr?.message || parseErr})`);
+        return false;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return false;
+      }
+      currentObj = parsed;
+    }
+    if (currentObj.i18nPolish === wantEnabled && 'i18nPolish' in currentObj) {
+      return true;
+    }
+    const updatedObj = Object.assign({}, currentObj, { i18nPolish: wantEnabled });
+    atomicWriteTextFileSync(tmpPath, cfgPath, `${JSON.stringify(updatedObj, null, 2)}\n`);
+    if (rebuildBundleIfNeeded({ fromUiPersist: true }) && !skipNewDocSync) {
+      const tasks = [];
+      for (const [, entry] of attachedTargets.entries()) {
+        if (entry?.hostConfirmed && entry.updateNewDocScript) {
+          tasks.push(entry.updateNewDocScript().catch(() => {}));
+        }
+      }
+      if (tasks.length > 0) void Promise.allSettled(tasks);
+    }
+    return true;
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    logDaemonEvent(`persistI18nPolish error: ${err?.message || err}`);
     return false;
   }
 }
@@ -6725,13 +7844,21 @@ function rebuildBundleIfNeeded(opts = {}) {
     path.join(os.homedir(), '.gemini', 'config', 'plugins', 'chuanban-token-analytics', 'sidecars', 'token_analytics', 'sidecar.json')
   );
   const updPreloadSig = !SAFE_MODE ? getUpdateStatusPreloadSig() : 'safe';
+  const customI18nPacksSig = !SAFE_MODE ? getCustomI18nPacksDirSig() : 'safe';
+  const userThemesSig = !SAFE_MODE ? getUserThemesDirSig() : 'safe';
   const preserveUpdateUiDuringCommit = Boolean(RUN_ONCE && !SAFE_MODE && readActiveUpgradeLock().active);
+  const prevPatchVersion = cachedPatchVersion;
   const sig =
     [...coreFiles, ...userFiles].map(getFileMtimeSig).join('|') +
-    `|hostTheme:${hostThemeMode || ''}|safe:${SAFE_MODE}|cleanup:${FORCE_CLEANUP ? 1 : 0}|cli:${CLI_CHANNEL || ''}|editors:${editorsState.sig}|amark:${amarkState.installed ? 1 : 0}|taSidecar:${tokenSidecarInstalled ? 1 : 0}|upd:${updPreloadSig}|keepUpd:${preserveUpdateUiDuringCommit ? 1 : 0}`;
+    `|i18nPacks:${customI18nPacksSig}|userThemes:${userThemesSig}|hostTheme:${hostThemeMode || ''}|safe:${SAFE_MODE}|cleanup:${FORCE_CLEANUP ? 1 : 0}|cli:${CLI_CHANNEL || ''}|editors:${editorsState.sig}|amark:${amarkState.installed ? 1 : 0}|taSidecar:${tokenSidecarInstalled ? 1 : 0}|upd:${updPreloadSig}|keepUpd:${preserveUpdateUiDuringCommit ? 1 : 0}`;
   if (sig === cachedBundleSig && cachedInjectScript) {
     return false;
   }
+
+  // Load `user/themes/` BEFORE normalizing `preset` & `darkPreset` so cold boot recognizes custom theme IDs!
+  const userThemesSlot = SAFE_MODE
+    ? { themes: [], wallpaperDataUris: {}, wallpaperDigests: {}, parseErrors: [], count: 0 }
+    : loadUserThemesSlot();
 
   const userCfg = SAFE_MODE ? {} : readJsonSafe(path.join(USER_DIR, 'config.json'), {});
   const enabled = FORCE_CLEANUP ? false : SAFE_MODE ? true : userCfg.enabled !== false;
@@ -6745,6 +7872,7 @@ function rebuildBundleIfNeeded(opts = {}) {
   const prevActivePreset = activeConfig ? activeConfig.preset : null;
   const prevActiveDarkPreset = activeConfig ? activeConfig.darkPreset : null;
   const prevActiveI18nEnabled = activeConfig?.modules ? activeConfig.modules.i18n !== false : null;
+  const prevActiveI18nPolish = activeConfig && typeof activeConfig.i18nPolish === 'boolean' ? activeConfig.i18nPolish : null;
   const prevActiveQuotaBarEnabled = activeConfig?.modules ? activeConfig.modules.quotaBar === true : null;
   const prevActiveQuotaSmartRefresh = activeConfig ? activeConfig.quotaBarSmartRefresh === true : null;
   if (activeConfig && preset !== prevActivePreset) {
@@ -6862,7 +7990,7 @@ function rebuildBundleIfNeeded(opts = {}) {
     !normalizedSelectors.excludeI18n.includes('sidebar-agent-row-')
   ) {
     normalizedSelectors.excludeI18n +=
-      ', [data-testid^="sidebar-agent-row-"] span.truncate, [data-testid="sidebar-agent-hover-card-title"], [data-testid="coordinator-hover-card-title"], [data-testid="doc-row-title"], [data-ag-sys-follow-row="1"]';
+      ', [data-testid^="sidebar-agent-row-"] span.truncate, [data-testid="sidebar-agent-hover-card-title"], [data-testid="coordinator-hover-card-title"], [data-testid="doc-row-title"], [data-ag-sys-follow-row="1"], [data-ag-ext-themes-row="1"]';
   }
   if (
     typeof normalizedSelectors.excludeI18n === 'string' &&
@@ -7092,6 +8220,9 @@ function rebuildBundleIfNeeded(opts = {}) {
   const quotaBarSmartRefresh = SAFE_MODE
     ? false
     : normalizeQuotaSmartRefreshValue(userCfg.quotaBarSmartRefresh ?? userCfg.modules?.quotaBarSmartRefresh);
+  const i18nPolish = SAFE_MODE
+    ? true
+    : normalizeI18nPolishValue(userCfg.i18nPolish ?? userCfg.modules?.i18nPolish);
 
   activeConfig = {
     enabled,
@@ -7099,6 +8230,7 @@ function rebuildBundleIfNeeded(opts = {}) {
     preset,
     darkPreset,
     installedLocale,
+    i18nPolish,
     quotaBarSmartRefresh,
     metricsMode,
     contextLimit,
@@ -7158,16 +8290,28 @@ function rebuildBundleIfNeeded(opts = {}) {
   const filteredCustomCss = stripLegacyQuotaUserBlocks(rawCustomCss, 'css');
   const customCss = filteredCustomCss.text;
 
-  const userOverrideDict =
+  const i18nCustomSlot =
     installedLocale === 'none' || SAFE_MODE
-      ? {}
-      : normalizeOverrideDict(readJsonSafe(path.join(USER_DIR, 'i18n.override.json'), {}));
+      ? {
+          packLayer: { terms: {}, byZh: {}, byEn: {} },
+          overrideLayer: { terms: {}, byZh: {}, byEn: {} },
+          terms: {},
+          byZh: {},
+          byEn: {},
+          packFiles: [],
+          parseErrors: [],
+          customEntryCount: 0
+        }
+      : loadStructuredUserI18nSlot();
+  const userOverrideDict = i18nCustomSlot.byEn;
   const i18nOverrideKeys = Object.keys(userOverrideDict);
 
-  const mergedDict =
-    installedLocale === 'none'
-      ? {}
-      : Object.assign({}, readJsonSafe(path.join(CORE_DIR, 'i18n.json'), {}), userOverrideDict);
+  // Pass pure Chuanban core/i18n.json as `i18nDict` so runtime's 4-layer Onion evaluator
+  // (`Official -> Chuanban Core -> user/i18n/*.json Packs -> user/i18n.override.json`) never loses
+  // Chuanban's original translations when matching `byZh` against screen text (`P0-1` + `P1-1`).
+  const coreDictOnly =
+    installedLocale === 'none' ? {} : readJsonSafe(path.join(CORE_DIR, 'i18n.json'), {});
+  const mergedDict = coreDictOnly;
 
   const rawCustomJs = !SAFE_MODE && modules.customJs ? readTextSafe(path.join(USER_DIR, 'custom.js'), '') : '';
   const filteredCustomJs = stripLegacyQuotaUserBlocks(rawCustomJs, 'js');
@@ -7200,7 +8344,14 @@ function rebuildBundleIfNeeded(opts = {}) {
     .update(
       JSON.stringify({
         installedLocale,
+        i18nPolish,
         i18nOverrideKeys,
+        i18nCustomSlot,
+        userThemesSlot: {
+          themes: userThemesSlot.themes,
+          parseErrors: userThemesSlot.parseErrors,
+          wallpaperDigests: userThemesSlot.wallpaperDigests
+        },
         metricsMode,
         tokenPricing,
         modules: hashModules,
@@ -7229,6 +8380,9 @@ function rebuildBundleIfNeeded(opts = {}) {
     }
     if (prevActiveI18nEnabled !== null && (modules.i18n !== false) !== prevActiveI18nEnabled) {
       broadcastUiLangToTargets(modules.i18n === false ? 'en' : 'target', null);
+    }
+    if (prevActiveI18nPolish !== null && i18nPolish !== prevActiveI18nPolish) {
+      broadcastI18nPolishToTargets(i18nPolish, null);
     }
     if (prevActiveQuotaBarEnabled !== null && (modules.quotaBar === true) !== prevActiveQuotaBarEnabled) {
       broadcastQuotaBarEnabledToTargets(modules.quotaBar === true, null);
@@ -7274,6 +8428,7 @@ function rebuildBundleIfNeeded(opts = {}) {
     preset,
     darkPreset,
     installedLocale,
+    i18nPolish,
     tokenIconStyle,
     quotaBarSmartRefresh,
     cssText: pageCss,
@@ -7282,6 +8437,8 @@ function rebuildBundleIfNeeded(opts = {}) {
     darkThemeVars,
     i18nDict: mergedDict,
     i18nOverrideKeys,
+    i18nCustomSlot,
+    userThemesSlot,
     modules,
     installedEditors,
     amarkInstalled: amarkState.installed,
@@ -7296,6 +8453,7 @@ function rebuildBundleIfNeeded(opts = {}) {
       preset,
       darkPreset,
       installedLocale,
+      i18nPolish,
       tokenIconStyle,
       quotaBarSmartRefresh,
       contextLimit,
@@ -7317,6 +8475,13 @@ function rebuildBundleIfNeeded(opts = {}) {
     cssText: iframeCss,
     installedEditors: [],
     updateStatus: null,
+    userThemesSlot: {
+      themes: userThemesSlot.themes.map(({ scopedCss: _s, wallpapers: _w, ...rest }) => rest),
+      wallpaperDataUris: {},
+      wallpaperDigests: {},
+      parseErrors: [],
+      count: userThemesSlot.count
+    },
     modules: iframeModules,
     config: Object.assign({}, bootPayload.config, { modules: iframeModules })
   });
@@ -7324,6 +8489,15 @@ function rebuildBundleIfNeeded(opts = {}) {
     '})(__AG_BOOT_PAYLOAD__);',
     () => `})(${JSON.stringify(iframePayload)});`
   );
+  if (transientEmptyCustomI18nFiles.size > 0 || transientEmptyUserThemeFiles.size > 0) {
+    // Force the next daemon poll tick to re-enter `rebuildBundleIfNeeded` so an intentional 0-byte
+    // empty file clears LKG on tick 2 (instead of getting stuck forever behind unchanged `mtime:0`!).
+    cachedBundleSig = '__pending_empty_i18n_confirm__';
+    if (!fromUiPersist && prevPatchVersion && cachedPatchVersion === prevPatchVersion) {
+      return false;
+    }
+    return true;
+  }
   cachedBundleSig = sig;
   return true;
 }
@@ -10459,6 +11633,188 @@ function launchSafeFileInDetectedEditor(rawPayload, endpoint = null) {
   return { ok: true, editorId, realPath, line };
 }
 
+const DEFAULT_VIBE_I18N_OVERRIDE_TEMPLATE = {
+  _comment:
+    '船板「自定义汉化优化」个人词库槽（升级永不覆盖，保存后约 2.5 秒自动热生效；亦可在 user/i18n/*.json 放入独立词包）',
+  _vibe_prompt:
+    '直接将本文件交给 AI（Vibe Coding）即可定制你的界面用词：1. terms 填全局词汇替换（一处修改全站长短句同步生效，支持中英互改）；2. byZh 填你在当前中文界面上看到的任意不满意中文句子（无论是官方原译还是船板默认译文均可直接匹配，标点/省略号自动容错）；3. byEn 填英文原句精确覆盖（顶层直接写 英文:中文 的传统写法也完全兼容）。注意保留原句中的 $变量$ 或 # 占位符。',
+  terms: {},
+  byZh: {},
+  byEn: {}
+};
+
+function findTargetEditLineInJson(filePath) {
+  try {
+    const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+    const idx = lines.findIndex((l) => /"(?:terms|byZh|byEn)"\s*:/.test(l));
+    return idx >= 0 ? idx + 1 : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function ensureAndOpenUserThemesDir() {
+  if (SAFE_MODE || RUN_ONCE) return { ok: false, reason: 'safe_or_once_mode' };
+  const themesDir = path.join(USER_DIR, 'themes');
+  const assetsDir = path.join(themesDir, 'assets');
+  const templatePath = path.join(themesDir, '_template.jsonc');
+  try {
+    fs.mkdirSync(themesDir, { recursive: true });
+    fs.mkdirSync(assetsDir, { recursive: true });
+    if (!fs.existsSync(templatePath)) {
+      const tmpPath = `${templatePath}.tmp-${process.pid}-init`;
+      atomicWriteTextFileSync(tmpPath, templatePath, DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC);
+    }
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'fs_error' };
+  }
+
+  const realDir = fs.existsSync(themesDir) ? fs.realpathSync(themesDir) : themesDir;
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.ELECTRON_RUN_AS_NODE;
+
+  try {
+    if (process.platform === 'darwin') {
+      const child = spawn('/usr/bin/open', [realDir], { env: cleanEnv, detached: true, stdio: 'ignore' });
+      child.once('error', () => {});
+      child.unref();
+    } else if (process.platform === 'win32') {
+      const child = spawn('explorer.exe', [realDir], {
+        env: cleanEnv,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      });
+      child.once('error', () => {});
+      child.unref();
+    } else {
+      const child = spawn('xdg-open', [realDir], { env: cleanEnv, detached: true, stdio: 'ignore' });
+      child.once('error', () => {});
+      child.unref();
+    }
+    return { ok: true, realDir };
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'open_failed' };
+  }
+}
+
+function ensureAndOpenUserCustomI18nFile() {
+  if (SAFE_MODE || RUN_ONCE) return { ok: false, reason: 'safe_or_once_mode' };
+  const overridePath = path.join(USER_DIR, 'i18n.override.json');
+  const packsDir = path.join(USER_DIR, 'i18n');
+  try {
+    fs.mkdirSync(USER_DIR, { recursive: true });
+    fs.mkdirSync(packsDir, { recursive: true });
+    let shouldSeedTemplate = !fs.existsSync(overridePath);
+    if (!shouldSeedTemplate) {
+      try {
+        const raw = fs.readFileSync(overridePath, 'utf8').replace(/^\uFEFF/, '').trim();
+        if (!raw) {
+          shouldSeedTemplate = true;
+        } else {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const nonCommentKeys = Object.keys(parsed).filter((k) => !k.startsWith('_'));
+            if (nonCommentKeys.length === 0) {
+              shouldSeedTemplate = true;
+            }
+          }
+        }
+      } catch {
+        // User may currently have an in-progress syntax error in the file; never overwrite it!
+        shouldSeedTemplate = false;
+      }
+    }
+    if (shouldSeedTemplate) {
+      const tmpPath = `${overridePath}.tmp-${process.pid}-init`;
+      atomicWriteTextFileSync(tmpPath, overridePath, `${JSON.stringify(DEFAULT_VIBE_I18N_OVERRIDE_TEMPLATE, null, 2)}\n`);
+    }
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'fs_error' };
+  }
+
+  const realPath = fs.existsSync(overridePath) ? fs.realpathSync(overridePath) : overridePath;
+  const targetLine = findTargetEditLineInJson(realPath);
+  const editors = detectInstalledExternalEditors();
+  const preferredOrder = ['antigravity', 'cursor', 'vscode', 'vscode-insiders', 'windsurf', 'zed', 'trae', 'sublime'];
+  let chosen = null;
+  for (const id of preferredOrder) {
+    const ed = editors.byId.get(id);
+    if (ed && ed.execPath && fs.existsSync(ed.execPath)) {
+      chosen = ed;
+      break;
+    }
+  }
+  if (!chosen) {
+    for (const ed of editors.byId.values()) {
+      if (ed && ed.execPath && fs.existsSync(ed.execPath)) {
+        chosen = ed;
+        break;
+      }
+    }
+  }
+
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.ELECTRON_RUN_AS_NODE;
+
+  if (chosen) {
+    let editorArgs;
+    if (chosen.family === 'jetbrains') editorArgs = ['--line', String(targetLine), realPath];
+    else if (chosen.family === 'zed') editorArgs = [`${realPath}:${targetLine}:1`];
+    else if (chosen.family === 'sublime') editorArgs = [`${realPath}:${targetLine}`];
+    else editorArgs = ['--goto', `${realPath}:${targetLine}:1`];
+
+    if (process.platform === 'darwin' && chosen.isMacApp) {
+      const child = spawn('/usr/bin/open', ['-a', chosen.execPath, '--args', ...editorArgs], {
+        env: cleanEnv,
+        detached: true,
+        stdio: 'ignore'
+      });
+      child.once('error', () => {});
+      child.unref();
+      return { ok: true, editorId: chosen.id, realPath };
+    }
+    if (process.platform !== 'win32' || /\.exe$/i.test(chosen.execPath)) {
+      const child = spawn(chosen.execPath, editorArgs, {
+        env: cleanEnv,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      });
+      child.once('error', () => {});
+      child.unref();
+      return { ok: true, editorId: chosen.id, realPath };
+    }
+  }
+
+  // Fallback to OS default text editor when no external code IDE is detected
+  if (process.platform === 'darwin') {
+    const child = spawn('/usr/bin/open', ['-t', realPath], { env: cleanEnv, detached: true, stdio: 'ignore' });
+    child.once('error', () => {});
+    child.unref();
+  } else if (process.platform === 'win32') {
+    const child = spawn('notepad.exe', [realPath], {
+      env: cleanEnv,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false
+    });
+    child.once('error', () => {});
+    child.unref();
+  } else {
+    const linuxGuiEditors = ['/usr/bin/gedit', '/usr/bin/kate', '/usr/bin/mousepad', '/usr/bin/xed'];
+    const foundLinuxEd = linuxGuiEditors.find((p) => fs.existsSync(p));
+    if (foundLinuxEd) {
+      const child = spawn(foundLinuxEd, [realPath], { env: cleanEnv, detached: true, stdio: 'ignore' });
+      child.once('error', () => {});
+      child.unref();
+    } else {
+      execFile('xdg-open', [realPath], () => {});
+    }
+  }
+  return { ok: true, editorId: 'os-default-text', realPath };
+}
+
 const PRELOAD_CM_HOOK_REV = 3;
 const CM_HOOK_CIRCUIT_BREAKER_TTL_MS = 10 * 60 * 1000;
 const cmHookUnsupportedEndpoints = new Map(); // key: `${channel}:${port}` -> { zeroHits, blockedUntil }
@@ -11463,6 +12819,9 @@ function attachTarget(target, endpoint) {
             await send('Runtime.addBinding', { name: '__agSetDarkPreset' });
             await send('Runtime.addBinding', { name: '__agSetLightPreset' });
             await send('Runtime.addBinding', { name: '__agSetUiLang' });
+            await send('Runtime.addBinding', { name: '__agSetI18nPolish' });
+            await send('Runtime.addBinding', { name: '__agOpenCustomI18n' });
+            await send('Runtime.addBinding', { name: '__agOpenUserThemesDir' });
             await send('Runtime.addBinding', { name: '__agSetMetricsOfficialBtnEnabled' });
             await send('Runtime.addBinding', { name: '__agSetQuotaBarEnabled' });
             await send('Runtime.addBinding', { name: '__agSetQuotaSmartRefresh' });
@@ -11742,6 +13101,41 @@ function attachTarget(target, endpoint) {
             if (persistedOk) {
               broadcastUiLangToTargets(normLang, target.id);
             }
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agSetI18nPolish') {
+            if (!hostConfirmed || target.type !== 'page' || !activeConfig.enabled) {
+              return;
+            }
+            const wantPolish = normalizeI18nPolishValue(msg.params.payload);
+            const persistedOk = SAFE_MODE ? true : persistI18nPolishToUserConfig(wantPolish, true);
+            if (persistedOk) {
+              broadcastI18nPolishToTargets(wantPolish, target.id);
+            }
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agOpenCustomI18n') {
+            if (RUN_ONCE || SAFE_MODE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled) {
+              return;
+            }
+            const now = Date.now();
+            if (now - lastOpenCustomI18nAt < 250) {
+              return;
+            }
+            lastOpenCustomI18nAt = now;
+            ensureAndOpenUserCustomI18nFile();
+            return;
+          }
+          if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agOpenUserThemesDir') {
+            if (RUN_ONCE || SAFE_MODE || !hostConfirmed || target.type !== 'page' || !activeConfig.enabled) {
+              return;
+            }
+            const now = Date.now();
+            if (now - lastOpenUserThemesDirAt < 250) {
+              return;
+            }
+            lastOpenUserThemesDirAt = now;
+            ensureAndOpenUserThemesDir();
             return;
           }
           if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agSetMetricsOfficialBtnEnabled') {
