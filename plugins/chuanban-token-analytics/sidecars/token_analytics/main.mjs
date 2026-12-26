@@ -20,8 +20,22 @@ const STATIC_FILES = {
   "/app.js": { file: "app.js", type: "application/javascript; charset=utf-8" },
 };
 
+const assetCache = new Map();
 function readAsset(name) {
-  return fs.readFileSync(path.join(__dirname, name), "utf8");
+  const fullPath = path.join(__dirname, name);
+  try {
+    const st = fs.statSync(fullPath);
+    const sig = `${Math.floor(st.mtimeMs)}:${st.size}`;
+    const cached = assetCache.get(name);
+    if (cached && cached.sig === sig) return cached.content;
+    const content = fs.readFileSync(fullPath, "utf8");
+    assetCache.set(name, { sig, content });
+    return content;
+  } catch {
+    const fallback = assetCache.get(name);
+    if (fallback) return fallback.content;
+    throw new Error(`Asset unavailable: ${name}`);
+  }
 }
 
 function detectEdition() {
@@ -35,6 +49,9 @@ function detectEdition() {
 }
 
 const DEFAULT_EDITION = detectEdition();
+
+const ANALYTICS_TTL_MS = 2500;
+const analyticsRespCache = new Map();
 
 export function handleAnalytics(query, defaultConvId = "") {
   const q = query || {};
@@ -50,7 +67,14 @@ export function handleAnalytics(query, defaultConvId = "") {
   const project = String(q.project || "").trim();
   const force = q.force === true || q.force === "1" || q.force === "true";
   const currentConversationId = String(q.conversationId || defaultConvId || "").trim();
-  return computeAnalytics({
+  const cacheKey = `${scope}|${range}|${days}|${date}|${dates}|${pool}|${model}|${project}|${currentConversationId}|${DEFAULT_EDITION}`;
+  if (!force) {
+    const hit = analyticsRespCache.get(cacheKey);
+    if (hit && Date.now() - hit.atMs < ANALYTICS_TTL_MS) {
+      return hit.result;
+    }
+  }
+  const result = computeAnalytics({
     scope,
     days,
     range,
@@ -63,6 +87,11 @@ export function handleAnalytics(query, defaultConvId = "") {
     edition: DEFAULT_EDITION,
     currentConversationId,
   });
+  if (analyticsRespCache.size > 24) {
+    analyticsRespCache.delete(analyticsRespCache.keys().next().value);
+  }
+  analyticsRespCache.set(cacheKey, { atMs: Date.now(), result });
+  return result;
 }
 
 export async function handleQuota(query) {
@@ -75,15 +104,23 @@ export async function handleQuota(query) {
   return getCachedQuotaStatus();
 }
 
+let healthCache = null;
+let healthCacheAtMs = 0;
 export function handleHealth() {
+  const now = Date.now();
+  if (healthCache && now - healthCacheAtMs < 5000) {
+    return healthCache;
+  }
   const hostCfg = readHostPatchConfig();
-  return {
+  healthCache = {
     ok: true,
     edition: DEFAULT_EDITION,
     uiLang: resolveEffectiveUiLang(hostCfg, DEFAULT_EDITION),
     nodeVersion: process.version,
     containers: discoverContainers(),
   };
+  healthCacheAtMs = now;
+  return healthCache;
 }
 
 const isStandalone = process.argv.includes("--standalone") || !process.env.ANTIGRAVITY_SIDECAR_WEB_PORT;

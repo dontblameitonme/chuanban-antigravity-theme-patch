@@ -1830,6 +1830,38 @@
       : `${data.elapsedMs}ms · ${data.cacheHits}/${data.scannedDbs} 缓存命中`;
   }
 
+  const SNAPSHOT_KEY = "ag_ta_snapshot_v1";
+
+  function readSnapshot() {
+    try {
+      const raw = localStorage.getItem(SNAPSHOT_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && obj.ok ? obj : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeSnapshot(data) {
+    try {
+      if (!data || !data.ok) return;
+      if (state.dates.size === 0 && !state.pool && !state.model && !state.project && state.range === "30d" && state.scope === "all") {
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(data));
+      }
+    } catch {}
+  }
+
+  function renderMetricDependentViews() {
+    const data = state.data;
+    if (!data) return;
+    renderSpotlight(data.currentConversation);
+    renderKpis(data.kpi);
+    renderDailyTrend(data.heatmap, data.kpi);
+    renderTabToolbar();
+    renderTabPanelOnly();
+  }
+
   async function load({ force = false } = {}) {
     const seq = ++loadSeq;
     const btn = $("refresh-btn");
@@ -1856,6 +1888,7 @@
       if (!data.ok) throw new Error(data.error || "Failed to load analytics");
       state.data = data;
       state.lang = data.uiLang === "en" ? "en" : "zh-CN";
+      writeSnapshot(data);
       renderAllFromData();
     } catch (err) {
       if (seq !== loadSeq) return;
@@ -1884,7 +1917,7 @@
     if (!btn) return;
     state.metric = btn.dataset.metric;
     document.querySelectorAll("#metric-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    renderAllFromData();
+    requestAnimationFrame(() => renderMetricDependentViews());
   });
 
   $("scope-group").addEventListener("click", (e) => {
@@ -2171,11 +2204,11 @@
     tip.classList.add("hidden");
   });
 
-  // Lightweight zero-SQLite host language sync when user toggles Appearance [ EN | 中文 ]
+  // Lightweight zero-SQLite host language sync (throttled to 30s to avoid tab-switch churn)
   let lastLangProbeAt = 0;
   async function syncHostUiLangIfChanged() {
     const now = Date.now();
-    if (!state.data || now - lastLangProbeAt < 700) return;
+    if (!state.data || now - lastLangProbeAt < 30000) return;
     lastLangProbeAt = now;
     try {
       const h = await apiGet("/api/health");
@@ -2190,7 +2223,6 @@
     } catch {}
   }
   window.addEventListener("focus", syncHostUiLangIfChanged);
-  document.addEventListener("pointerenter", syncHostUiLangIfChanged);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncHostUiLangIfChanged();
   });
@@ -2202,7 +2234,15 @@
     } catch {}
   }
 
-  applyStaticI18n();
+  // Instant SWR paint from last snapshot so buttons respond immediately (< 5ms)
+  const cachedSnap = readSnapshot();
+  if (cachedSnap) {
+    state.data = cachedSnap;
+    state.lang = cachedSnap.uiLang === "en" ? "en" : "zh-CN";
+    renderAllFromData();
+  } else {
+    applyStaticI18n();
+  }
   syncCachedQuotaSilently();
   load();
 })();

@@ -79,13 +79,12 @@ body {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: color-mix(in srgb, var(--ta-bg) 94%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--ta-bg);
   border-bottom: 1px solid var(--ta-border);
-  padding: 10px 12px 9px;
+  padding: 12px 16px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .topbar-row {
@@ -1818,4 +1817,257 @@ body {
 
 .ta-q-note.is-error {
   border-color: color-mix(in srgb, var(--ta-warning) 45%, var(--ta-border));
+}
+
+/* ============================================================================
+ * DESIGN.md — Architectural Warm Editorial Dark Refinement Layer
+ * Tokens: canvas #191816 · recessed #141311 · card #201F1C · accent #D97757
+ * Zero backdrop-filter / heavy shadows for instant tab-switch responsiveness.
+ * ============================================================================ */
+[data-theme="dark"] {
+  --ta-bg: #191816;
+  --ta-fg: #F3F0E4;
+  --ta-card: #201F1C;
+  --ta-border: rgba(243, 240, 228, 0.085);
+  --ta-muted: #141311;
+  --ta-muted-fg: #8E897B;
+  --ta-secondary: #272521;
+  --ta-primary: #D97757;
+  --ta-primary-fg: #FFFBF2;
+  --ta-success: #6BB88A;
+  --ta-warning: #DF9B57;
+  --ta-error: #E06B58;
+  --ta-seg-in: #5B9BD5;
+  --ta-seg-cache: #6BB88A;
+  --ta-seg-out: #D97757;
+  --ta-radius: 10px;
+}
+
+body {
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+}
+
+.content {
+  padding: 14px 16px 18px !important;
+  gap: 12px !important;
+}
+
+.brand-title {
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+}
+
+.brand-sub {
+  font-size: 11.5px !important;
+  opacity: 0.9;
+}
+
+/* Segmented Controls — flat recessed rail with crisp active pill */
+.segmented {
+  background: var(--ta-muted) !important;
+  border: 1px solid var(--ta-border) !important;
+  border-radius: 8px !important;
+  padding: 2px !important;
+  gap: 2px !important;
+}
+
+.seg-btn {
+  border-radius: 6px !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  padding: 4px 10px !important;
+  color: var(--ta-muted-fg) !important;
+  transition: background-color 110ms ease, color 110ms ease !important;
+}
+
+.seg-btn:hover:not(.active) {
+  color: var(--ta-fg) !important;
+  background: rgba(243, 240, 228, 0.04) !important;
+}
+
+[data-theme="light"] .seg-btn:hover:not(.active) {
+  background: rgba(36, 34, 31, 0.04) !important;
+}
+
+.seg-btn.active {
+  background: var(--ta-secondary) !important;
+  color: var(--ta-fg) !important;
+  box-shadow: 0 0 0 1px rgba(243, 240, 228, 0.11) !important;
+}
+
+[data-theme="light"] .seg-btn.active {
+  background: #FFFFFF !important;
+  box-shadow: 0 0 0 1px rgba(36, 34, 31, 0.12) !important;
+}
+
+/* Cards — flat hairline elevation */
+.card,
+.kpi-card {
+  background: var(--ta-card) !important;
+  border: 1px solid var(--ta-border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+.card {
+  padding: 15px 16px !important;
+}
+
+/* KPI Grid — editorial hero numerals */
+.kpi-grid {
+  gap: 10px !important;
+}
+
+.kpi-card {
+  padding: 14px 16px !important;
+  transition: border-color 120ms ease, background-color 120ms ease !important;
+}
+
+.kpi-card:hover {
+  border-color: rgba(243, 240, 228, 0.15) !important;
+}
+
+.kpi-label {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.015em !important;
+  color: var(--ta-muted-fg) !important;
+}
+
+.kpi-value {
+  font-size: 26px !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.025em !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.kpi-cost-pill {
+  background: rgba(217, 119, 87, 0.13) !important;
+  border: 1px solid rgba(217, 119, 87, 0.28) !important;
+  color: #E89677 !important;
+  border-radius: 7px !important;
+}
+
+[data-theme="light"] .kpi-cost-pill {
+  color: #B44C2B !important;
+}
+
+.kpi-sub {
+  font-size: 11.5px !important;
+  color: var(--ta-muted-fg) !important;
+}
+
+/* Heatmap — recessed editorial well */
+.heatmap-wrap {
+  background: var(--ta-muted) !important;
+  border: 1px solid var(--ta-border) !important;
+  border-radius: 8px !important;
+  padding: 12px 13px 10px !important;
+}
+
+.hm-cell {
+  border-radius: 3px !important;
+}
+
+[data-theme="dark"] .hm-cell.lv-0 { background: #22201C !important; }
+[data-theme="dark"] .hm-cell.lv-1 { background: #472D24 !important; }
+[data-theme="dark"] .hm-cell.lv-2 { background: #774231 !important; }
+[data-theme="dark"] .hm-cell.lv-3 { background: #B05B3E !important; }
+[data-theme="dark"] .hm-cell.lv-4 { background: #D97757 !important; }
+
+/* Tabs — clean terracotta underline/pill indicator */
+.tabs {
+  gap: 4px !important;
+}
+
+.tab-btn {
+  border-radius: 7px !important;
+  padding: 5px 11px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--ta-muted-fg) !important;
+  border: 1px solid transparent !important;
+  transition: color 110ms ease, background-color 110ms ease, border-color 110ms ease !important;
+}
+
+.tab-btn:hover:not(.active) {
+  color: var(--ta-fg) !important;
+  background: rgba(243, 240, 228, 0.04) !important;
+}
+
+.tab-btn.active {
+  background: rgba(217, 119, 87, 0.14) !important;
+  color: #F3F0E4 !important;
+  border-color: rgba(217, 119, 87, 0.34) !important;
+}
+
+[data-theme="light"] .tab-btn.active {
+  color: #8F381C !important;
+}
+
+/* Data rows & stacked bars */
+.row-item,
+.conv-row,
+.bar-row {
+  border-radius: 8px !important;
+  border-color: var(--ta-border) !important;
+  transition: background-color 110ms ease, border-color 110ms ease !important;
+}
+
+.row-item:hover,
+.conv-row:hover {
+  background: var(--ta-secondary) !important;
+}
+
+.stack-bar {
+  height: 7px !important;
+  border-radius: 999px !important;
+  background: rgba(243, 240, 228, 0.07) !important;
+}
+
+/* Official Quota Banner — restrained terracotta accent */
+.quota-pill-btn {
+  border-radius: 7px !important;
+  font-size: 11.5px !important;
+  border-color: var(--ta-border) !important;
+  background: var(--ta-card) !important;
+}
+
+.quota-pill-btn:hover {
+  background: var(--ta-secondary) !important;
+  border-color: rgba(243, 240, 228, 0.16) !important;
+}
+
+.ta-q-note,
+.ta-q-bar {
+  border-radius: 9px !important;
+  border: 1px solid var(--ta-border) !important;
+  background: var(--ta-card) !important;
+}
+
+.ta-q-action-btn,
+.ta-q-btn-primary {
+  border-radius: 6px !important;
+}
+
+.footer {
+  border-top: 1px solid var(--ta-border) !important;
+  background: var(--ta-bg) !important;
+  padding: 9px 16px !important;
+  font-size: 11px !important;
+  color: var(--ta-muted-fg) !important;
+}
+
+/* Instant crisp tooltip (no GPU blur) */
+.cursor-tip {
+  background: #1E1D1A !important;
+  border: 1px solid rgba(243, 240, 228, 0.14) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5) !important;
+  font-family: system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
 }
